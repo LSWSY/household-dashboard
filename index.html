@@ -1234,7 +1234,11 @@ function renderExpensesTab(){
           <select id="exp-month"></select>
           <button class="btn secondary" onclick="loadExpensesMonth()">불러오기</button>
         </div>
-        <button class="btn" onclick="openAddExpenseModal()">+ 지출내역 추가</button>
+        <div class="row">
+          <button class="btn secondary" onclick="document.getElementById('exp-image-input').click()">이미지로 추가</button>
+          <input type="file" id="exp-image-input" accept="image/*" style="display:none" onchange="importExpenseImage(this)"/>
+          <button class="btn" onclick="openAddExpenseModal()">+ 지출내역 추가</button>
+        </div>
       </div>
     </div>
     <div id="expenses-detail"></div>
@@ -1512,6 +1516,170 @@ async function submitAddExpense(){
     yearSel.value = y;
     monthSel.value = m;
   }
+  loadExpensesMonth();
+}
+
+/* ---- 이미지(카테고리별 지출 화면 캡처)로 지출내역 추가 ---- */
+// "카테고리  NN%  1,234원" 줄을 뽑는다. "전체"(100%) 줄과 금액만 있는 줄은 월총액으로 쓴다.
+function parseExpenseImageText(text){
+  const ym = text.match(/(\d{4})\s*년\s*(\d{1,2})\s*월/);
+  let total = 0;
+  const items = [];
+  text.split('\n').map(l=>l.trim()).forEach(l=>{
+    const m = l.match(/^([가-힣A-Za-z][가-힣A-Za-z0-9·\/ ]*?)\s+(?:(\d+)\s*%\s+)?(\d[\d,.]*)\s*원$/);
+    if(!m){
+      const t = l.match(/^(\d[\d,.]*)\s*원$/);
+      if(t && !total) total = Number(t[1].replace(/\D/g,''));
+      return;
+    }
+    const amount = Number(m[3].replace(/\D/g,''));
+    if(m[1].trim()==='전체' || m[2]==='100'){ total = total || amount; return; }
+    items.push({ category: m[1].trim(), amount });
+  });
+  return { year: ym ? Number(ym[1]) : null, month: ym ? Number(ym[2]) : null, total, items };
+}
+
+function loadTesseract(){
+  if(window.Tesseract) return Promise.resolve();
+  return new Promise((resolve, reject)=>{
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = resolve;
+    s.onerror = ()=>reject(new Error('OCR 라이브러리를 불러오지 못했습니다.'));
+    document.head.appendChild(s);
+  });
+}
+
+let expImportTotal = 0;
+async function importExpenseImage(input){
+  const file = input.files[0];
+  input.value = '';
+  if(!file) return;
+  document.getElementById('modal-body').innerHTML = `
+    <h3>이미지 읽는 중…</h3>
+    <div class="empty-note" id="exp-ocr-status">처음 한 번은 한글 인식 데이터를 내려받느라 시간이 조금 걸립니다.</div>
+  `;
+  openModal();
+  let parsed;
+  try{
+    await loadTesseract();
+    const res = await Tesseract.recognize(file, 'kor', {
+      logger: m=>{
+        const el = document.getElementById('exp-ocr-status');
+        if(el && m.status==='recognizing text') el.textContent = `인식 중… ${Math.round(m.progress*100)}%`;
+      }
+    });
+    parsed = parseExpenseImageText(res.data.text);
+  }catch(err){
+    document.getElementById('modal-body').innerHTML = `
+      <span class="close-x" onclick="closeModal()">✕</span>
+      <h3>이미지를 읽지 못했습니다</h3>
+      <div class="empty-note">${escapeHtml(err.message||String(err))}</div>
+    `;
+    return;
+  }
+  openExpenseImportReview(parsed);
+}
+
+function expImportRowHtml(category, amount){
+  return `<tr>
+    <td><input type="text" class="plain-input exp-imp-cat" style="width:100%;" value="${escapeHtml(category)}"/></td>
+    <td class="num"><input type="text" inputmode="numeric" class="plain-input exp-imp-amt" style="width:100%;text-align:right;" value="${amount ? fmt(amount) : ''}" oninput="const d=this.value.replace(/[^0-9]/g,''); this.value = d ? Number(d).toLocaleString('ko-KR') : ''; updateExpImportSum();"/></td>
+    <td class="num"><button class="btn danger small" onclick="this.closest('tr').remove(); updateExpImportSum();">삭제</button></td>
+  </tr>`;
+}
+
+function openExpenseImportReview(parsed){
+  const year = parsed.year || Number(document.getElementById('exp-year').value);
+  const month = parsed.month || Number(document.getElementById('exp-month').value);
+  const lastDay = new Date(year, month, 0).getDate();
+  const defaultDate = `${year}-${String(month).padStart(2,'0')}-${String(lastDay).padStart(2,'0')}`;
+  expImportTotal = parsed.total;
+  document.getElementById('modal-body').innerHTML = `
+    <span class="close-x" onclick="closeModal()">✕</span>
+    <h3>이미지에서 읽은 지출내역</h3>
+    <div class="share-note">인식 결과를 확인하고 틀린 곳은 고친 뒤 추가하세요.</div>
+    <div class="form-grid" style="margin-top:14px;">
+      <div>
+        <span class="field-label">사람</span>
+        <select id="exp-imp-person" class="plain-input" style="width:100%;">
+          <option value="husband">남편</option>
+          <option value="wife" selected>아내</option>
+        </select>
+      </div>
+      <div>
+        <span class="field-label">날짜</span>
+        <input type="date" id="exp-imp-date" class="plain-input" style="width:100%;" value="${defaultDate}"/>
+      </div>
+      <div>
+        <span class="field-label">성격</span>
+        <select id="exp-imp-kind" class="plain-input" style="width:100%;">
+          ${EXPENSE_KINDS.map(k=>`<option value="${k}">${k}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <span class="field-label">설명</span>
+        <input type="text" id="exp-imp-memo" class="plain-input" style="width:100%;" placeholder="선택 입력"/>
+      </div>
+    </div>
+    <div style="max-height:320px;overflow-y:auto;margin-top:10px;">
+      <table class="ledger-table">
+        <thead><tr><th>카테고리</th><th class="num">금액</th><th></th></tr></thead>
+        <tbody id="exp-imp-rows">${parsed.items.map(i=>expImportRowHtml(i.category, i.amount)).join('')}</tbody>
+      </table>
+    </div>
+    <button class="btn secondary small" style="margin-top:8px;" onclick="document.getElementById('exp-imp-rows').insertAdjacentHTML('beforeend', expImportRowHtml('', 0))">+ 행 추가</button>
+    <div class="sum-line" style="margin-top:10px;" id="exp-imp-sum"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px;">
+      <button class="btn secondary" onclick="closeModal()">취소</button>
+      <button class="btn" onclick="submitExpenseImport()">추가</button>
+    </div>
+  `;
+  openModal();
+  updateExpImportSum();
+}
+
+function readExpImportRows(){
+  return [...document.querySelectorAll('#exp-imp-rows tr')].map(tr=>({
+    category: tr.querySelector('.exp-imp-cat').value.trim(),
+    amount: parseNum(tr.querySelector('.exp-imp-amt').value)
+  }));
+}
+
+function updateExpImportSum(){
+  const sum = readExpImportRows().reduce((a,r)=>a+r.amount, 0);
+  const el = document.getElementById('exp-imp-sum');
+  if(!el) return;
+  const check = !expImportTotal ? '' :
+    sum===expImportTotal ? ` <span style="color:#2e7d32;">(이미지 월총액과 일치)</span>`
+                         : ` <span style="color:#c62828;">(이미지 월총액 ${fmt(expImportTotal)}원과 ${fmt(Math.abs(expImportTotal-sum))}원 차이)</span>`;
+  el.innerHTML = `<span>합계${check}</span><b class="mono">${fmt(sum)}원</b>`;
+}
+
+async function submitExpenseImport(){
+  const person = document.getElementById('exp-imp-person').value;
+  const date = document.getElementById('exp-imp-date').value;
+  const kind = document.getElementById('exp-imp-kind').value;
+  const memo = document.getElementById('exp-imp-memo').value.trim();
+  const rows = readExpImportRows();
+  if(!date){ alert('날짜를 입력해 주세요.'); return; }
+  if(!rows.length){ alert('추가할 항목이 없습니다.'); return; }
+  if(rows.some(r=>!r.category)){ alert('카테고리가 비어 있는 행이 있습니다.'); return; }
+
+  const [y,m] = date.split('-').map(Number);
+  const store = await getExpenses(y);
+  if(!store[m]) store[m] = [];
+  rows.forEach(r=> store[m].push({ id: uid(), date, person, kind, category: r.category, amount: r.amount, memo }));
+  await saveExpenses(y);
+  closeModal();
+
+  const yearSel = document.getElementById('exp-year');
+  const monthSel = document.getElementById('exp-month');
+  if(![...yearSel.options].some(o=>Number(o.value)===y)){
+    yearSel.innerHTML += `<option value="${y}">${y}년</option>`;
+  }
+  yearSel.value = y;
+  monthSel.value = m;
   loadExpensesMonth();
 }
 
