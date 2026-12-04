@@ -1,0 +1,119 @@
+/* 은퇴 로드맵 화면 — 가계부 라이트 테마에 맞춤. 차트 색(--s1~--s7)은 색약 대비 검증을 마친 순서·라이트 단계 그대로 */
+.viz-root{
+  color-scheme:light;
+  --page:transparent; --surface-1:#ffffff; --surface-2:var(--paper);
+  --text-primary:var(--ink); --text-secondary:var(--ink-soft);
+  --grid:var(--line); --axis:#c2c2c2; --border:var(--line);
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s7:#6a4ce2; --s5:#ee7fac;
+  --good:#0aac23; --critical:#dc3c3d; --good-text:#006c10;
+  --accent:var(--gold);
+}
+#tab-retire .viz-root{background:var(--page);color:var(--text-primary)}
+#tab-retire header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px}
+#tab-retire h1{font-size:22px;margin:0}
+#tab-retire .sub{color:var(--text-secondary);font-size:13px;margin-top:4px}
+#tab-retire .toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#tab-retire button,#tab-retire .btn{font:inherit;font-size:13px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:6px 10px;cursor:pointer}
+#tab-retire button:hover{background:var(--surface-2)}
+#tab-retire button.primary{background:var(--accent);color:var(--surface-1);border-color:transparent}
+#tab-retire button.on{outline:2px solid var(--s1)}
+#tab-retire .switches{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin-right:8px}
+#tab-retire .sw{display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;user-select:none;color:var(--text-primary)}
+#tab-retire .sw input{position:absolute;opacity:0;width:1px;height:1px}
+#tab-retire .sw .track{width:34px;height:20px;border-radius:10px;background:var(--axis);position:relative;transition:background .2s;flex:none}
+#tab-retire .sw .track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .2s}
+#tab-retire .sw input:checked + .track{background:var(--s1)}
+#tab-retire .sw input:checked + .track::after{transform:translateX(14px)}
+#tab-retire .sw input:focus-visible + .track{outline:2px solid var(--s1);outline-offset:2px}
+#tab-retire .swwrap{display:inline-flex;align-items:center;gap:5px}
+#tab-retire .help{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--axis);color:var(--text-secondary);font-size:11px;font-weight:700;cursor:help;flex:none}
+#tab-retire .help .bubble{display:none;position:absolute;top:24px;left:50%;transform:translateX(-50%);width:240px;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--border);box-shadow:0 6px 18px rgba(0,0,0,.14);border-radius:8px;padding:9px 11px;font-size:12.5px;font-weight:400;line-height:1.55;z-index:20;text-align:left}
+#tab-retire .help .bubble::before{content:"";position:absolute;top:-6px;left:50%;margin-left:-6px;border:6px solid transparent;border-top:0;border-bottom-color:var(--border)}
+#tab-retire .help:hover .bubble,#tab-retire .help:focus .bubble{display:block}
+#tab-retire .help:hover,#tab-retire .help:focus{border-color:var(--s1);color:var(--s1);outline:none}
+#tab-retire .presets button.sel{background:var(--accent);color:var(--surface-1);border-color:transparent}
+#tab-retire .presets .note{flex-basis:100%;font-size:12px;color:var(--text-secondary);margin:2px 0 0 2px}
+#tab-retire .presets .pgrp{display:inline-flex;gap:6px;align-items:center;flex-wrap:nowrap}
+#tab-retire .presets .grp{font-size:11.5px;color:var(--text-secondary);margin:0 0 0 8px;padding-left:10px;border-left:1px solid var(--border);white-space:nowrap}
+#tab-retire .presets button:disabled{opacity:.38;cursor:not-allowed}
+#tab-retire .presets{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+#tab-retire .presets span{font-size:12.5px;color:var(--text-secondary);align-self:center;margin-right:2px}
+#tab-retire .kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
+#tab-retire .kpi{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+#tab-retire .kpi .l{font-size:12.5px;color:var(--text-secondary)}
+#tab-retire .kpi .v{font-size:24px;font-weight:700;margin-top:4px;letter-spacing:-0.3px}
+#tab-retire .kpi .d{font-size:12px;color:var(--text-secondary);margin-top:4px;line-height:1.4}
+#tab-retire .badge{background:none;padding:0;border:0;display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600}
+#tab-retire .badge.good{color:var(--good-text)}#tab-retire .badge.bad{color:var(--critical)}
+#tab-retire .layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;align-items:start}
+#tab-retire aside{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:6px 12px 12px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+#tab-retire details{border-bottom:1px solid var(--grid);padding:6px 0}
+#tab-retire details:last-child{border-bottom:0}
+#tab-retire summary{cursor:pointer;font-weight:600;font-size:14px;padding:6px 0;list-style:none;display:flex;justify-content:space-between}
+#tab-retire summary::after{content:"▾";color:var(--text-secondary)}
+#tab-retire details:not([open]) summary::after{content:"▸"}
+#tab-retire .ctl{display:grid;grid-template-columns:1fr 84px;gap:2px 8px;align-items:center;margin:7px 0}
+#tab-retire .ctl label{font-size:12.5px;color:var(--text-secondary);grid-column:1/3}
+#tab-retire .ctl input[type=range]{width:100%;accent-color:var(--s1)}
+#tab-retire .ctl input[type=number],#tab-retire .ctl select{width:100%;font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text-primary);font-variant-numeric:tabular-nums}
+#tab-retire .ctl.wide{grid-template-columns:1fr}
+#tab-retire .ctl.chk{grid-template-columns:auto 1fr}
+#tab-retire .ctl.chk label{grid-column:2}
+#tab-retire .unit{font-size:11px;color:var(--text-secondary)}
+#tab-retire .hint{font-size:11.5px;color:var(--text-secondary);line-height:1.45;margin:2px 0 6px}
+#tab-retire main{display:grid;gap:14px;min-width:0}
+#tab-retire .card{margin-bottom:0;padding:16px 18px;min-width:0}
+#tab-retire .card h2{font-size:16px;margin:0}
+#tab-retire .card .cap{font-size:12.5px;color:var(--text-secondary);margin:3px 0 8px;line-height:1.45}
+#tab-retire .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+#tab-retire .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--text-secondary);margin:4px 0 2px}
+#tab-retire .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#tab-retire .legend i.dash{height:0;border-top:2px dashed var(--text-secondary);border-radius:0;width:14px;vertical-align:3px}
+#tab-retire svg{display:block;width:100%;height:auto;overflow:visible}
+#tab-retire svg text{font-family:inherit;fill:var(--text-secondary);font-size:11px}
+#tab-retire .scrub{display:flex;align-items:center;gap:10px;margin-top:6px}
+#tab-retire .scrub input{flex:1;accent-color:var(--accent)}
+#tab-retire .snap{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:8px}
+#tab-retire .snap div{background:var(--surface-2);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-secondary)}
+#tab-retire .snap b{display:block;font-size:16px;color:var(--text-primary);margin-top:2px;font-variant-numeric:tabular-nums}
+#tab-retire .tip{position:fixed;pointer-events:none;background:var(--surface-1);border:1px solid var(--border);box-shadow:0 4px 14px rgba(0,0,0,.12);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.55;z-index:10;display:none;min-width:150px}
+#tab-retire .tip .t{font-weight:700;margin-bottom:3px;color:var(--text-primary)}
+#tab-retire .tip .r{display:flex;justify-content:space-between;gap:12px;color:var(--text-secondary)}
+#tab-retire .tip .r b{color:var(--text-primary);font-variant-numeric:tabular-nums;font-weight:600}
+#tab-retire .tip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+#tab-retire table.data{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;margin-top:8px}
+#tab-retire table.data th,#tab-retire table.data td{padding:5px 6px;border-bottom:1px solid var(--grid);text-align:right}
+#tab-retire table.data th:first-child,#tab-retire table.data td:first-child{text-align:left}
+#tab-retire table.data.hs tr.sel td{font-weight:700;box-shadow:inset 0 -2px 0 var(--accent)}
+#tab-retire .checks .in{color:var(--accent)}
+#tab-retire table.data th{color:var(--text-secondary);font-weight:600}
+#tab-retire .warn{font-size:12.5px;color:var(--critical);margin-top:6px}
+#tab-retire .rtabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--border);margin:0 0 14px}
+#tab-retire .rtabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;padding:9px 14px;font-weight:600;color:var(--text-secondary)}
+#tab-retire .rtabs button.act{color:var(--text-primary);border-bottom-color:var(--accent)}
+#tab-retire .tabpane{display:none}#tab-retire .tabpane.act{display:block}
+#tab-retire .alertbar:empty{display:none}
+#tab-retire .alertbar{background:#FFF6E5;border:1px solid #F2C46D;border-left:5px solid #E09B00;border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:13.5px;line-height:1.6;color:#4A3B12}
+#tab-retire .alertbar b{color:#8A5A00}#tab-retire .alertbar ol{margin:6px 0 0 18px}
+#tab-retire .hero{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:12px}
+#tab-retire .hero .big{font-size:20px;font-weight:700;line-height:1.45}
+#tab-retire .hero .big em{font-style:normal;color:var(--accent)}
+#tab-retire .kpis.k4{grid-template-columns:repeat(4,minmax(0,1fr))}
+#tab-retire .kpi.link{cursor:pointer}#tab-retire .kpi.link:hover{border-color:var(--accent)}
+#tab-retire .kpi .go{float:right;font-size:12px;color:var(--text-secondary)}
+#tab-retire .sumgrid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+#tab-retire .checks{list-style:none;padding:0;margin:6px 0 0;font-size:13px;line-height:1.5}
+#tab-retire .checks li{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--grid)}
+#tab-retire .checks li:last-child{border-bottom:0}
+#tab-retire .checks .ic{font-weight:700;width:16px;flex:none}#tab-retire .checks .ok{color:var(--good-text)}#tab-retire .checks .no{color:var(--critical)}
+#tab-retire .checks a{color:var(--accent);cursor:pointer;text-decoration:underline;white-space:nowrap}
+#tab-retire .detail{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:14px;align-items:start}
+#tab-retire .detail .side{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:6px 12px 12px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+#tab-retire .detail .side h3{font-size:13px;color:var(--text-secondary);margin:8px 0 2px}
+#tab-retire .stack{display:grid;gap:14px;min-width:0}
+#tab-retire .allvars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#tab-retire .allvars .card details{border:0}
+@media (max-width:1100px){#tab-retire .sumgrid,#tab-retire .detail{grid-template-columns:1fr}#tab-retire .detail .side{position:static;max-height:none}#tab-retire .allvars{grid-template-columns:1fr}#tab-retire .kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#tab-retire .foot{font-size:11.5px;color:var(--text-secondary);margin-top:14px;line-height:1.6}
+@media (max-width:1250px){#tab-retire .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:980px){#tab-retire .layout{grid-template-columns:1fr}#tab-retire aside{position:static;max-height:none}#tab-retire .row2{grid-template-columns:1fr}#tab-retire .snap{grid-template-columns:repeat(2,1fr)}}
