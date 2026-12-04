@@ -325,7 +325,8 @@ function simulate(Pp, overrides, actuals){
       short = Math.max(0, rem);
       const divAvail = Math.max(Fprev,0)*pct(p.divYield);
       divU = Math.min(wd, divAvail); prin = wd-divU;
-      if(short>1 && depleteAge===null) depleteAge = age;
+      // 계획 종료 나이 뒤의 고갈은 세지 않는다 (시뮬레이션은 2097년까지 돌아 출생 연도에 따라 100세를 넘길 수 있음)
+      if(short>1 && depleteAge===null && age<=p.endAge) depleteAge = age;
     }
     if(y===penY) ev(y,"국민연금 개시","pen");
     applyActual(y);
