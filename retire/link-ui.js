@@ -34,7 +34,7 @@ function draw(pane, ctx){
   const tag = g => g ? '<span class="lk-tag" title="이름으로 자동 추정한 값 — 확인 후 저장하세요">추정</span>' : '';
   const accRows = [['asset', config.assets], ['liability', config.liabilities]].flatMap(([type, list]) => (list||[]).map(it => {
     const a = m.accounts[it.id], bal = ((type==='asset'?balances.assets:balances.liabilities)[it.id]||0)/A.WON;
-    const roles = type==='asset' ? pick(A.ACCOUNT_ROLES, ['fin','pension','deposit','none']) : pick(A.ACCOUNT_ROLES, A.LOAN_ROLES.concat('none'));
+    const roles = type==='asset' ? pick(A.ACCOUNT_ROLES, ['fin','pension','stock','deposit','none']) : pick(A.ACCOUNT_ROLES, A.LOAN_ROLES.concat('none'));
     return `<tr><td>${esc(it.name)} ${tag(a.guessed)}</td><td>${type==='asset'?'자산':'부채'}</td><td>${man(bal)}만</td>
       <td><select data-acc="${esc(it.id)}" data-f="role">${opts(roles, a.role)}</select></td>
       <td><select data-acc="${esc(it.id)}" data-f="owner">${opts(A.OWNERS, a.owner||'')}</select></td></tr>`; })).join('');

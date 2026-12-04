@@ -8,8 +8,8 @@ const WON = 10000;            // 원 → 만원
 const BIG_TX = 1e7;           // 큰 거래 후보: 잔액 변동 1,000만원 이상
 const STALE_DAYS = 62;        // 기준일에서 이만큼 떨어진 기록이면 '오래된 기록'
 const OPENING = '항목 신규 등록'; // 가계부가 계좌를 처음 만들 때 남기는 기록
-const ACCOUNT_ROLES = { fin:'금융자산', pension:'퇴직연금', mortgage:'주담대', credit:'신용대출', reloc:'이주비', otherLoan:'기타 대출', deposit:'월세 보증금', none:'제외' };
-const LOAN_ROLES = ['mortgage','credit','reloc','otherLoan'];
+const ACCOUNT_ROLES = { fin:'금융자산', pension:'퇴직연금', stock:'우리사주 (참고만)', deposit:'월세 보증금', mortgage:'주담대', credit:'신용대출·마이너스통장', reloc:'이주비', midLoan:'중도금 대출', otherLoan:'기존 무담보 부채', none:'제외' };
+const LOAN_ROLES = ['mortgage','credit','reloc','midLoan','otherLoan'];
 const OWNERS = { husband:'남편', wife:'아내', joint:'공동', '':'미지정' };
 const CATEGORY_ROLES = { none:'일반 지출', holdTax:'보유세 (재산세·종부세)', hi:'건강보험료', child:'육아·교육비', loanPrincipal:'대출 원금 상환', excludeSaving:'저축 계산에서 제외' };
 
@@ -17,8 +17,8 @@ const CATEGORY_ROLES = { none:'일반 지출', holdTax:'보유세 (재산세·�
 function guessAccount(item, type){
   const n = item.name || '';
   let role;
-  if(type==='liability') role = /주담대|주택담보|잔금/.test(n) ? 'mortgage' : /신용|마이너스/.test(n) ? 'credit' : /이주비/.test(n) ? 'reloc' : 'otherLoan';
-  else role = /IRP|퇴직|DC|DB|연금/i.test(n) ? 'pension' : /보증금/.test(n) ? 'deposit' : 'fin';
+  if(type==='liability') role = /주담대|주택담보|잔금/.test(n) ? 'mortgage' : /신용|마이너스/.test(n) ? 'credit' : /이주비/.test(n) ? 'reloc' : /중도금/.test(n) ? 'midLoan' : 'otherLoan';
+  else role = /IRP|퇴직|DC|DB|연금/i.test(n) ? 'pension' : /보증금/.test(n) ? 'deposit' : /우리사주|자사주/.test(n) ? 'stock' : 'fin';
   const owner = /아내|와이프|부인/.test(n) ? 'wife' : /남편/.test(n) ? 'husband' : /공동/.test(n) ? 'joint' : '';
   return { role, owner };
 }
@@ -140,7 +140,8 @@ function compute(data, mapping, opts){
     rows[y] = { y, partial: y===thisYear, frac, start, end,
       saving: sav, finStart: finS, finEnd: finE, finDelta: finE.v-finS.v,
       ret: { nominal, real: nominal==null ? null : (1+nominal)/(1+infl)-1, netIn, linkedIn, opening, unlinkedBig },
-      pension: sumRole(['pension'], end, data, m), deposit: sumRole(['deposit'], end, data, m),
+      pension: sumRole(['pension'], end, data, m), deposit: sumRole(['deposit'], end, data, m), stock: sumRole(['stock'], end, data, m),
+      expMonths: Math.max(0, ...Object.keys((data.expenses||{})[y]||{}).filter(mo=>((data.expenses[y][mo])||[]).length).map(Number)),
       loans, loanTotal: LOAN_ROLES.reduce((t,r)=>t+loans[r].v,0), principalHist,
       holdTax: categorySum(data, m, y, 'holdTax'), hi: categorySum(data, m, y, 'hi'), child: categorySum(data, m, y, 'child'),
       finByOwner: owners };
@@ -148,7 +149,55 @@ function compute(data, mapping, opts){
   return { mapping: m, bigTx: big, years: rows };
 }
 
-const ACTUALS = { WON, BIG_TX, ACCOUNT_ROLES, LOAN_ROLES, OWNERS, CATEGORY_ROLES, guessAccount, guessCategory, withGuesses, categoriesOf, balanceAt, savingsOfYear, bigTxCandidates, compute };
+// ---- 계획 대비 실적 (3단계 점검) ----
+// plan: simulate(기준 계획) 결과, whatIf: simulate(지금 화면 시나리오) 결과, act: compute() 결과. 모두 만원·명목.
+// 진행 중인 해는 월 비례(저축)·직선 보간(잔액)으로 맞춘다.
+const BEHIND_SAVING = 0.8, BEHIND_FIN = 0.05;
+function compare(plan, whatIf, act, wifePath){
+  const P = plan.p, rows = [];
+  const at = (S, key, y, frac) => { const i = y-2026, a = S.out[key]; if(i<0 || i>=a.length) return null; return (frac<1 && i>0) ? a[i-1]+(a[i]-a[i-1])*frac : a[i]; };
+  const burden = P.allot-P.appraisal;
+  for(const r of Object.values(act.years).sort((a,b)=>a.y-b.y)){
+    const y = r.y, frac = r.partial ? r.frac : 1, i = y-2026;
+    if(i<0){ rows.push({ y, noPlan:true, act:r }); continue; }
+    // 저축: 진행 중인 해는 지출내역이 있는 마지막 달까지 월 비례 (이사 전 증액 저축을 켠 계획이면 그 금액 포함)
+    const svPlanYear = (plan.out.sv[y]||{}).total, months = r.partial ? r.expMonths : 12;
+    const svPlan = svPlanYear==null ? null : svPlanYear*months/12;
+    const saving = { plan: svPlan, planYear: svPlanYear, months, act: r.saving.total, rate: svPlan>0 ? r.saving.total/svPlan : null };
+    saving.behind = saving.rate!=null && saving.rate < BEHIND_SAVING;
+    // 금융자산: 계획이 마이너스(빌린 것으로 계산)인 해는 실제도 신용대출·마이너스통장을 뺀 순액으로 비교
+    const fPlan = at(plan, 'F', y, frac), fIf = at(whatIf, 'F', y, frac);
+    const net = fPlan!=null && fPlan<0;
+    const fAct = net ? r.finEnd.v - r.loans.credit.v : r.finEnd.v;
+    const fin = { plan: fPlan, whatIf: fIf, act: fAct, net, diff: fPlan==null ? null : fAct-fPlan, stale: r.finEnd.stale };
+    fin.behind = fPlan!=null && fin.diff < -Math.max(Math.abs(fPlan)*BEHIND_FIN, 100);
+    // 대출: 주담대+신용대출은 out.mort, 이주비·중도금 대출은 입주 때 한꺼번에 갚는 계획값, 기존 무담보 부채는 기존 집 매도 때까지
+    const loans = {
+      mort:   { plan: at(plan, 'mort', y, frac), act: r.loans.mortgage.v + r.loans.credit.v },
+      reloc:  { plan: y < P.moveInYear ? P.relocLoan : 0, act: r.loans.reloc.v },
+      midLoan:{ plan: (y >= P.midPayYear && y < P.moveInYear) ? burden*0.40 : 0, act: r.loans.midLoan.v },
+      unsec:  { plan: y < P.oldSaleYear ? P.unsecDebt : 0, act: r.loans.otherLoan.v },
+    };
+    // 수익률 가정(실질): 입주 연도까지 현금 수익률, 그 뒤 은퇴 전 적립기, 은퇴 후
+    const assume = y <= P.moveInYear ? P.cashReal : (y < plan.R ? P.rAcc : P.rRet);
+    const tx = plan.out.tx[y] || {};
+    rows.push({ y, partial: r.partial, frac, act: r, saving, fin, loans,
+      ret: { act: r.ret.real, nominal: r.ret.nominal, assume: assume/100, unlinkedBig: r.ret.unlinkedBig },
+      holdTax: { plan: tx.ptax ? tx.ptax*frac : 0, act: r.holdTax.total },
+      hi: { plan: tx.hi ? tx.hi*frac : 0, act: r.hi.total },
+      wife: { plan: wifePath && y in wifePath ? wifePath[y] : null, act: r.finByOwner.wife, joint: r.finByOwner.joint },
+      stock: { plan: y < P.stockYear ? P.stock : 0, act: r.stock.v } });
+  }
+  // 큰 현금 흐름: 계획 이벤트마다 연결한 실제 거래의 합계·날짜
+  const flows = plan.out.cev.map(e => { const linked = act.bigTx.filter(b => b.link===e.t);
+    const sum = linked.reduce((t,b)=>t+b.delta,0), years = [...new Set(linked.map(b=>b.y))];
+    return { t:e.t, a:e.a, planY:e.y, plan:e.v, act: linked.length ? sum : null, actYears: years, items: linked }; });
+  const planned = new Set(plan.out.cev.map(e=>e.t));
+  const extra = act.bigTx.filter(b => b.link && b.link!=='ignore' && !planned.has(b.link));
+  return { rows, flows, extra };
+}
+
+const ACTUALS = { WON, BIG_TX, ACCOUNT_ROLES, LOAN_ROLES, OWNERS, CATEGORY_ROLES, guessAccount, guessCategory, withGuesses, compare, categoriesOf, balanceAt, savingsOfYear, bigTxCandidates, compute };
 root.RetireActuals = ACTUALS;
 if(typeof module!=='undefined') module.exports = ACTUALS;
 })(typeof window!=='undefined' ? window : globalThis);

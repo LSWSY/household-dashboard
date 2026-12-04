@@ -125,3 +125,8 @@
 #tab-retire .lk-years td,#tab-retire .lk-years th{white-space:nowrap;vertical-align:top}
 #tab-retire .row-save{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #tab-retire button:disabled{opacity:.45;cursor:default}
+/* 계획 점검 탭 */
+#tab-retire .ck-badge{display:inline-block;font-size:12px;font-weight:600;color:var(--text-secondary)}
+#tab-retire .ck-badge.good{color:var(--good-text)}
+#tab-retire .ck-badge.bad{color:var(--critical)}
+#tab-retire #ckBase{font:inherit;font-size:12.5px;padding:2px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2)}

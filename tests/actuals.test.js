@@ -98,3 +98,53 @@ test('기준일에서 두 달 넘게 떨어진 기록이면 오래된 기록으�
   assert.equal(y.finStart.stale, true);   // a1 의 마지막 기록이 2025-03-01
   assert.equal(y.finEnd.stale, true);     // a2 의 마지막 기록이 2026-06-30
 });
+
+// ---- 계획 대비 실적 ----
+function fakePlan(over){
+  const p = Object.assign({ allot:10000, appraisal:4000, moveInYear:2033, midPayYear:2032, oldSaleYear:2028, unsecDebt:3000, relocLoan:1500,
+    stock:1000, stockYear:2030, cashReal:0.5, rAcc:3, rRet:3 }, over);
+  const F = Array(72).fill(0); F[0] = 3000; F[1] = -500;            // 2027년 말 계획 현금이 마이너스
+  return { p, R:2055, out:{ F, mort:Array(72).fill(0), sv:{ 2026:{ total:1200 }, 2027:{ total:2400 } }, tx:{}, cev:[{ y:2027, t:'기존 집 매도 (예시)', v:5000 }] } };
+}
+function fakeAct(){
+  const loan = v => ({ v });
+  const row = (y, partial, months, saving, fin, credit) => ({ y, partial, frac: partial ? 0.5 : 1, expMonths: months, saving:{ total:saving },
+    finEnd:{ v:fin, stale:false }, loans:{ mortgage:loan(0), credit:loan(credit), reloc:loan(1500), midLoan:loan(0), otherLoan:loan(3000) },
+    ret:{ real:0.01, nominal:0.03, unlinkedBig:0 }, holdTax:{ total:0 }, hi:{ total:0 }, finByOwner:{ wife:700, joint:200 }, stock:{ v:1100 } });
+  return { years:{ 2026: row(2026, false, 12, 1000, 3100, 0), 2027: row(2027, true, 6, 900, 400, 1000) },
+    bigTx:[{ link:'기존 집 매도 (예시)', delta:4800, y:2027 }, { link:'계획에 없는 일', delta:2000, y:2027 }] };
+}
+test('저축은 진행 중인 해에 지출내역이 있는 달까지 월 비례로, 80% 미만이면 뒤처짐', () => {
+  const c = A.compare(fakePlan(), fakePlan(), fakeAct(), { 2027: 600 });
+  const r26 = c.rows.find(r => r.y === 2026), r27 = c.rows.find(r => r.y === 2027);
+  near(r26.saving.rate, 1000 / 1200, '2026 달성률');
+  near(r27.saving.plan, 2400 * 6 / 12, '2027 월 비례 계획');
+  near(r27.saving.rate, 900 / 1200, '2027 달성률');
+  assert.equal(r27.saving.behind, true);
+});
+test('계획 현금이 마이너스인 해는 실제 금융자산에서 신용대출·마이너스통장을 뺀 순액과 비교', () => {
+  const r27 = A.compare(fakePlan(), fakePlan(), fakeAct(), {}).rows.find(r => r.y === 2027);
+  near(r27.fin.plan, 3000 + (-500 - 3000) * 0.5, '보간한 계획');   // 진행 중인 해: 연초~연말 직선 보간
+  assert.equal(r27.fin.net, false);                                  // 보간값 1250 은 아직 플러스
+  const p = fakePlan(); p.out.F[1] = -5000;
+  const r = A.compare(p, p, fakeAct(), {}).rows.find(r => r.y === 2027);
+  assert.equal(r.fin.net, true);
+  near(r.fin.act, 400 - 1000, '순액');
+});
+test('이주비·중도금 대출·기존 무담보 부채는 입주·매도 시점 기준 계획값과 비교', () => {
+  const c = A.compare(fakePlan(), fakePlan(), fakeAct(), {});
+  const r26 = c.rows.find(r => r.y === 2026), r27 = c.rows.find(r => r.y === 2027);
+  near(r26.loans.reloc.plan, 1500, '입주 전 이주비');
+  near(r26.loans.midLoan.plan, 0, '중도금 대출 전');
+  near(r26.loans.unsec.plan, 3000, '매도 전 무담보 부채');
+  const late = A.compare(fakePlan({ oldSaleYear:2027, midPayYear:2027 }), fakePlan(), fakeAct(), {}).rows.find(r => r.y === 2027);
+  near(late.loans.unsec.plan, 0, '매도한 해 말');
+  near(late.loans.midLoan.plan, (10000 - 4000) * 0.4, '중도금 40%');
+  near(r27.stock.plan, 1000, '우리사주 매도 전');
+  near(r27.wife.act, 700, '아내 명의만');
+});
+test('큰 현금 흐름은 계획 이벤트별로 연결한 거래를 모으고, 계획에 없는 연결은 따로', () => {
+  const c = A.compare(fakePlan(), fakePlan(), fakeAct(), {});
+  assert.deepEqual([c.flows[0].plan, c.flows[0].act, c.flows[0].actYears], [5000, 4800, [2027]]);
+  assert.equal(c.extra.length, 1);
+});

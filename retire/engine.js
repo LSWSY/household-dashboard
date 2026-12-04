@@ -32,7 +32,7 @@ function wifeFund(p, shareOverride){
   const burden = p.allot-p.appraisal, r = (1+pct(p.cashReal))*(1+pct(p.infl))-1, ws = p.wifeSaveShare/100;
   const endY = Math.max(p.giftYear, p.moveInYear);
   const husDebt = Math.max(0, p.unsecDebt-p.oldWifeDebt);
-  const run = sh => { const P2=Object.assign({},p,{share:sh}), GI=giftInfo(P2), s=sh/100; let W=0, min=Infinity, minY=null, need=0, lent=0;
+  const run = sh => { const P2=Object.assign({},p,{share:sh}), GI=giftInfo(P2), s=sh/100; let W=0, min=Infinity, minY=null, need=0, lent=0; const path={};
     for(let y=2027; y<=endY; y++){
       W *= 1+r;
       const rec = sv[y]; if(rec){ const wAdj = rec.adj.filter(a=>a[0].indexOf("아내")===0).reduce((t,a)=>t+a[1],0); W += (rec.total - wAdj)*ws + wAdj; }
@@ -46,12 +46,13 @@ function wifeFund(p, shareOverride){
         if(y===p.midPayYear && p.giftYear<p.midPayYear) pay.push(s*burden*0.20);
         if(y===p.moveInYear) pay.push(s*(burden*0.25 + p.midInterest + p.moveInAcq));
       }
-      const pd = pay.reduce((a,b)=>a+b,0); W -= pd; need += pd;
+      const pd = pay.reduce((a,b)=>a+b,0); W -= pd; need += pd; path[y]=W;
       if(pd>0 && W<min){ min=W; minY=y; }
-    } return {need, min, minY, have: need+min}; };
+    } return {need, min, minY, have: need+min, path}; };
   const cur = run(p.share);
   let lo=0, hi=90; for(let k=0;k<20;k++){ const m=(lo+hi)/2; if(run(m).min>=0) lo=m; else hi=m; }
-  return {need:cur.need, min:cur.min, minY:cur.minY, ok:cur.min>=0, maxShare:Math.floor(lo)};
+  // path: 연도별 연말 아내 자금(명목) — 실제 아내 명의 잔액과 나란히 보여 주는 용도
+  return {need:cur.need, min:cur.min, minY:cur.minY, ok:cur.min>=0, maxShare:Math.floor(lo), path:cur.path};
 }
 function giftInfo(p){
   const post = p.giftYear>=p.moveInYear;

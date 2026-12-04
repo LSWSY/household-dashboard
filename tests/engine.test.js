@@ -52,7 +52,9 @@ test('회귀: 원본 시뮬레이터와 연도별 결과가 완전히 같다', {
     const pa = Object.assign({}, orig.DEFAULTS, over), pb = SC.normalize(over, fixture.base);
     assert.equal(EN.requiredReturn(pb), orig.requiredReturn(pa), tag + ' requiredReturn');
     assert.equal(EN.reqSaveForMove(pb), orig.reqSaveForMove(pa), tag + ' reqSaveForMove');
-    assert.deepEqual(EN.wifeFund(pb), structuredClone(orig.wifeFund(pa)), tag + ' wifeFund');
+    const { path: wpath, ...wf } = EN.wifeFund(pb);
+    assert.deepEqual(wf, structuredClone(orig.wifeFund(pa)), tag + ' wifeFund');
+    assert.ok(Object.values(wpath).every(Number.isFinite), tag + ' wifeFund 경로');
     assert.equal(EN.autoShare(pb), orig.autoShare(pa), tag + ' autoShare');
   }
 });
