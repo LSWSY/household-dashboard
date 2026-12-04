@@ -117,21 +117,21 @@ function giftFlow(p,y){
   return t;
 }
 // 갈아탈 때 부족분을 없애려면 입주 연도부터 저축(연)을 얼마로 해야 하나 — null이면 연 3억으로도 불가
-function reqSaveForMove(p){
-  if(p.moveMode!=="B" || simulate(p).buyShort<=0) return 0;
-  let lo=p.saveAfter, hi=30000; if(simulate(p,{saveAfter:hi}).buyShort>0) return null;
-  for(let k=0;k<30;k++){ const m=(lo+hi)/2; if(simulate(p,{saveAfter:m}).buyShort>0) lo=m; else hi=m; }
+function reqSaveForMove(p, actuals){
+  if(p.moveMode!=="B" || simulate(p,null,actuals).buyShort<=0) return 0;
+  let lo=p.saveAfter, hi=30000; if(simulate(p,{saveAfter:hi},actuals).buyShort>0) return null;
+  for(let k=0;k<30;k++){ const m=(lo+hi)/2; if(simulate(p,{saveAfter:m},actuals).buyShort>0) lo=m; else hi=m; }
   return Math.ceil(hi/100)*100;
 }
 function newPriceOf(p){ return p.newValue*Math.pow(1+pct(p.houseGrowth), p.move2Year-p.moveInYear) + p.newPremium; }
 // 이사 전 증액 저축: 입주 연도~이사 전년에 매년 같은 금액(명목)을 더 모아 매수 부족을 0으로
-function boostFor(p){ if(p.moveMode!=="B") return 0; if(simulate(p,{_boost:0}).buyShort<=0) return 0;
-  let lo=0, hi=40000; if(simulate(p,{_boost:hi}).buyShort>0) return hi;
-  for(let k=0;k<26;k++){ const m=(lo+hi)/2; if(simulate(p,{_boost:m}).buyShort>0) lo=m; else hi=m; } return Math.ceil(hi/100)*100; }
+function boostFor(p, actuals){ if(p.moveMode!=="B") return 0; if(simulate(p,{_boost:0},actuals).buyShort<=0) return 0;
+  let lo=0, hi=40000; if(simulate(p,{_boost:hi},actuals).buyShort>0) return hi;
+  for(let k=0;k<26;k++){ const m=(lo+hi)/2; if(simulate(p,{_boost:m},actuals).buyShort>0) lo=m; else hi=m; } return Math.ceil(hi/100)*100; }
 function simulate(Pp, overrides, actuals){
   const p = Object.assign({}, Pp, overrides||{});
-  if(p.saveBoostOn && p._boost===undefined){ const k=JSON.stringify(p); const C=boostFor.cache||(boostFor.cache=new Map());
-    if(C.has(k)) p._boost=C.get(k); else { p._boost = boostFor(p); if(C.size>400) C.clear(); C.set(k,p._boost); } }
+  if(p.saveBoostOn && p._boost===undefined){ const k=JSON.stringify(p)+(actuals?JSON.stringify(actuals):""); const C=boostFor.cache||(boostFor.cache=new Map());
+    if(C.has(k)) p._boost=C.get(k); else { p._boost = boostFor(p, actuals); if(C.size>400) C.clear(); C.set(k,p._boost); } }
   p.newPrice = newPriceOf(p);
   const pi = pct(p.infl), defl = y => Math.pow(1+pi, y-2026);
   const nom = r => (1+pct(r))*(1+pi)-1;
@@ -148,12 +148,23 @@ function simulate(Pp, overrides, actuals){
   const IRP = { me:{prin:0,earn:0,rate:0,k:0,ten:0}, w:{prin:0,earn:0,rate:0,k:0,ten:0} };
   const bal = b => b.prin+b.earn;
   const out = {F:[],RA:[],house:[],mort:[],hdebt:[],need:[],pen:[],wd:[],short:[],div:[],prin:[],irp:[],hinc:[],events:[],sv:{},cev:[],tx:{},hiA:[0],ptA:[0]};
-  const cev = (y,t,v,a) => out.cev.push({y,t,v,a});
+  const cev = (y,t,v,a,k) => out.cev.push({y,t,v,a,k});
   let retTaxPaid = 0, retTaxLump = 0, giftTotal = 0, settle = null, moveCap = 0, atRetireNom = 0, minCash = {v:F,y:2026}, moveLoan = 0, moveLoanPmt = 0, capHit = false, depleteAge = null, taxPaid = null, buyLoan=0, buyCapHit=false, buyShort=0, moveBreak=null, cred=0, credPmt=0, buyCredit=0, dsExtraFirst=0, dsExtraTot=0;
   // 은퇴 후 집 활용
   let hsTaxSolo=0, netDep=0, hpPay=0, hpLoan=0, hpJoinY=null, hpElig=null, hsDone=false, hsSkip=false, hsCash=null, hsTax=0, hsSale=0, hsIncReal=null;
   const ev = (y,t,k) => out.events.push({y,t,k});
   const push = () => { out.F.push(F); out.RA.push(bal(IRP.me)+bal(IRP.w)); out.house.push(house); out.mort.push(mort+cred); out.hdebt.push(netDep + Math.min(hpLoan, house)); };
+  // actuals = { years:{연도:{F, RA, mort, unsec}}, done:[이미 일어난 이벤트 키] } — 없으면 예전 결과와 똑같다
+  //  F: 금융자산(보증금·우리사주 제외) · RA: DC 전환 뒤 본인 DC·IRP 잔액(원금/운용수익 비율 유지)
+  //  mort: 입주 뒤 주담대 잔액 · unsec: 기존 집 매도 전 무담보 부채 잔액. 이주비·중도금 대출은 공식대로 둔다
+  const AY = (actuals&&actuals.years)||{}, DONE = new Set((actuals&&actuals.done)||[]);
+  const applyActual = y => { const a = AY[y]; if(!a) return;
+    if(a.F!=null) F = a.F;
+    if(a.RA!=null && p.dcYear && y>=p.dcYear && y<R){ const b=IRP.me, t=bal(b); if(t>0){ const k=a.RA/t; b.prin*=k; b.earn*=k; } else b.prin=a.RA; }
+    if(a.mort!=null && y>=moveY && mort>0) mort = a.mort;
+    if(a.unsec!=null && y<p.oldSaleYear) unsec = a.unsec;
+  };
+  applyActual(2026);
   push(); ["need","pen","wd","short","div","prin","irp","hinc"].forEach(k=>out[k].push(0));
   // 일시금 수령: 원금은 퇴직소득세 전액, 운용수익은 기타소득세 16.5%
   const lumpOut = (b, y) => { const t = b.prin*b.rate + b.earn*0.165; retTaxPaid += t/defl(y); const net = bal(b)-t; b.prin=0; b.earn=0; return net; };
@@ -205,16 +216,16 @@ function simulate(Pp, overrides, actuals){
     if(y<R && tx.hi>0){ s -= tx.hi; svRec.adj.push(["아내 지역 건보료 (피부양자 탈락)", -tx.hi]); }
     if(y<R){ svRec.total = s; out.sv[y] = svRec; }
     F += s;
-    if(y===p.stockYear){ F += p.stock; if(p.stock) cev(y,"우리사주 매도",p.stock); }
+    if(y===p.stockYear && !DONE.has("stock")){ F += p.stock; if(p.stock) cev(y,"우리사주 매도",p.stock,0,"stock"); }
     if(unsec>0 && y>=p.unsecFrom) F -= unsec*pct(p.unsecRate);
-    if(y===p.oldSaleYear){ F += p.oldPrice-p.oldJeonse-p.oldSaleCost; cev(y,"기존 집 매도 (전세금 반환·부채 상환 후)",p.oldPrice-p.oldJeonse-p.oldSaleCost-unsec); F -= unsec; unsec = 0; ev(y,"기존 집 매도","pc"); }
+    if(y===p.oldSaleYear){ if(!DONE.has("oldSale")){ F += p.oldPrice-p.oldJeonse-p.oldSaleCost; cev(y,"기존 집 매도 (전세금 반환·부채 상환 후)",p.oldPrice-p.oldJeonse-p.oldSaleCost-unsec,0,"oldSale"); F -= unsec; } unsec = 0; ev(y,"기존 집 매도","pc"); }
     if(p.rentDeposit>0 && p.oldSaleYear<moveY){
-      if(y===p.oldSaleYear){ F -= p.rentDeposit; cev(y,"월세 보증금에 보탬 (기존 집 대금에서)",-p.rentDeposit); }
-      if(y===moveY){ F += p.rentDeposit; cev(y,"월세 보증금 돌려받음 (입주 이사)",p.rentDeposit); }
+      if(y===p.oldSaleYear && !DONE.has("depOut")){ F -= p.rentDeposit; cev(y,"월세 보증금에 보탬 (기존 집 대금에서)",-p.rentDeposit,0,"depOut"); }
+      if(y===moveY && !DONE.has("depIn")){ F += p.rentDeposit; cev(y,"월세 보증금 돌려받음 (입주 이사)",p.rentDeposit,0,"depIn"); }
     }
-    if(y===p.contractYear){ F -= burden*0.15; cev(y,"조합원 계약금 (15%)",-burden*0.15); ev(y,"계약금","c"); }
-    if(y===p.midPayYear){ F -= burden*0.20; cev(y,"중도금 자납 (20%)",-burden*0.20); ev(y,"중도금 자납","m"); }
-    if(p.jointOn && y===p.giftYear){ F -= giftInfo(p).cost; cev(y,"아내 지분 증여 (취득세·증여세)",-giftInfo(p).cost); ev(y,"아내 지분 증여","g"); }
+    if(y===p.contractYear){ if(!DONE.has("contract")){ F -= burden*0.15; cev(y,"조합원 계약금 (15%)",-burden*0.15,0,"contract"); } ev(y,"계약금","c"); }
+    if(y===p.midPayYear){ if(!DONE.has("midPay")){ F -= burden*0.20; cev(y,"중도금 자납 (20%)",-burden*0.20,0,"midPay"); } ev(y,"중도금 자납","m"); }
+    if(p.jointOn && y===p.giftYear){ if(!DONE.has("gift")){ F -= giftInfo(p).cost; cev(y,"아내 지분 증여 (취득세·증여세)",-giftInfo(p).cost,0,"gift"); } ev(y,"아내 지분 증여","g"); }
     if(y===moveY){
       house = p.newValue; houseSince = p.moveInYear;
       const need = burden*0.25 + p.relocLoan + burden*0.40 + p.midInterest + p.moveInAcq;
@@ -226,7 +237,7 @@ function simulate(Pp, overrides, actuals){
       ev(y,"입주·잔금대출","in");
     }
     if(y<=moveY && F<minCash.v) minCash = {v:F,y};
-    if(y===p.refundYear){ const rf=p.appraisal*(p.ratioFinal-100)/100; F += rf; if(rf) cev(y, rf>0?"재개발 청산 환급":"재개발 추가 분담",rf); }
+    if(y===p.refundYear && !DONE.has("refund")){ const rf=p.appraisal*(p.ratioFinal-100)/100; F += rf; if(rf) cev(y, rf>0?"재개발 청산 환급":"재개발 추가 분담",rf,0,"refund"); }
     if(mort>0 && y>moveY){ mort = Math.max(0, mort*(1+mortI)-mortPmt); }
     if(p.moveMode==="B" && y===p.move2Year && house>0){
       const sale = house, tax = cgt(p, sale, y, p.jointOn);
@@ -317,6 +328,7 @@ function simulate(Pp, overrides, actuals){
       if(short>1 && depleteAge===null) depleteAge = age;
     }
     if(y===penY) ev(y,"국민연금 개시","pen");
+    applyActual(y);
     push(); out.hinc.push(y>=R?hinc:0); out.hiA.push(tx.hi||0); out.ptA.push(tx.ptax||0); out.need.push(need); out.pen.push(pen); out.wd.push(wd); out.short.push(short); out.div.push(divU); out.prin.push(prin); out.irp.push(irpNet);
   }
   const idx = y => y-2026;
@@ -328,13 +340,13 @@ function simulate(Pp, overrides, actuals){
     atGoal: (depleteAge && depleteAge<=Math.min(p.goalAge,p.endAge)) ? 0 : (Math.max(out.F[idx(p.birthYear+Math.min(p.goalAge,p.endAge))],0)+out.RA[idx(p.birthYear+Math.min(p.goalAge,p.endAge))])/defl(p.birthYear+Math.min(p.goalAge,p.endAge)),
     atRetire: atRetireNom/defl(R), atEnd: (Math.max(out.F[idx(endY)],0)+out.RA[idx(endY)])/defl(endY)};
 }
-function finalReal(p, rAcc){ const s = simulate(p,{rAcc}); return s.depleteAge? -1e9 + s.depleteAge*1e6 : s.atGoal; }
-function requiredReturn(p){
+function finalReal(p, rAcc, actuals){ const s = simulate(p,{rAcc},actuals); return s.depleteAge? -1e9 + s.depleteAge*1e6 : s.atGoal; }
+function requiredReturn(p, actuals){
   const target = p.legacyGoal;
   let lo=-2, hi=15;
-  if(finalReal(p,hi) < target) return null;
-  if(finalReal(p,lo) >= target) return lo;
-  for(let k=0;k<40;k++){ const m=(lo+hi)/2; if(finalReal(p,m)>=target) hi=m; else lo=m; }
+  if(finalReal(p,hi,actuals) < target) return null;
+  if(finalReal(p,lo,actuals) >= target) return lo;
+  for(let k=0;k<40;k++){ const m=(lo+hi)/2; if(finalReal(p,m,actuals)>=target) hi=m; else lo=m; }
   return hi;
 }
 const ENGINE = { E, pct, pmt, simulate, requiredReturn, reqSaveForMove, boostFor, wifeFund, autoShare, giftInfo, giftBase, ticketEst, ticketValue,

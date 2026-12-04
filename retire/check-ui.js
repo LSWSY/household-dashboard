@@ -7,6 +7,7 @@ const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"
 const amt = v => v==null ? '—' : Math.abs(v)>=10000 ? (v/10000).toFixed(2)+'억' : Math.round(v).toLocaleString('ko-KR')+'만';
 const sgn = v => v==null ? '—' : (v>=0?'+':'−')+amt(Math.abs(v));
 const pct = v => v==null ? '—' : (v*100).toFixed(1)+'%';
+let rebaseOn = false;   // '실적 반영해서 다시 계산'을 눌렀는지 (화면에서만 유지)
 const badge = (bad, good, txt) => `<span class="ck-badge ${bad?'bad':good?'good':''}">${txt}</span>`;
 
 async function render(pane, ctx){
@@ -24,13 +25,33 @@ async function render(pane, ctx){
   const rows = cmp.rows.filter(r=>!r.noPlan), cur = rows[rows.length-1];
   const lab = ctx.lab;
 
+  // ---- 다시 계획하기: 가장 최근에 끝난 해의 연말 실적에서 기준 계획의 가정으로 다시 계산 ----
+  const ri = A.rebaseInput(plan, act, typeof todayISO==='function' ? todayISO() : new Date().toISOString().slice(0,10));
+  let re = null;
+  if(rebaseOn && ri.ok){
+    const p2 = Object.assign({}, bP, ri.overrides), S2 = ctx.simulate(p2, null, ri.actuals);
+    re = { S:S2, req0: ctx.requiredReturn(bP), req1: ctx.requiredReturn(p2, ri.actuals) };
+  }
+  const reqTxt = v => v==null ? '15% 초과' : v<=-1.99 ? '−2% 이하' : v.toFixed(1)+'%';
+  const delta = (a, b, f, unit) => a==null||b==null ? '' : `<span class="ck-badge ${b-a<0?'bad':b-a>0?'good':''}">${b-a>=0?'+':'−'}${f(Math.abs(b-a))}${unit||''}</span>`;
+  const reHtml = !ri.ok ? `<div class="cap">${esc(ri.why)}</div>` : `
+    <div class="row-save"><button class="primary" id="ckRebase">${rebaseOn?'다시 계산 끄기':'실적 반영해서 다시 계산'}</button>
+      <span class="lk-sub">${ri.Y}년 말 실적(금융자산${ri.actuals.years[ri.Y].RA!=null?'·DC/IRP':''}${ri.actuals.years[ri.Y].mort!=null?'·주담대':''}${ri.actuals.years[ri.Y].unsec!=null?'·무담보 부채':''})에서 기준 계획의 가정으로 다시 출발합니다.${ri.actuals.done.length?` 이미 일어난 이벤트 ${ri.actuals.done.length}개는 다시 반영하지 않습니다.`:''}</span></div>
+    ${re ? `<div class="kpis k4" style="margin-top:12px">
+      <div class="kpi"><div class="l">${bP.endAge}세 금융자산 (실질)</div><div class="v">${ctx.fE(re.S.atEnd)}</div><div class="d">기준 계획 ${ctx.fE(plan.atEnd)} ${delta(plan.atEnd/1e4, re.S.atEnd/1e4, v=>v.toFixed(1), '억')}</div></div>
+      <div class="kpi"><div class="l">금융자산 고갈 나이</div><div class="v">${re.S.depleteAge?re.S.depleteAge+'세':'없음'}</div><div class="d">기준 계획 ${plan.depleteAge?plan.depleteAge+'세':'없음'}</div></div>
+      <div class="kpi"><div class="l">학군지 이사 매수 부족액 (명목)</div><div class="v">${ctx.fE(re.S.buyShort)}</div><div class="d">기준 계획 ${ctx.fE(plan.buyShort)} ${delta(-plan.buyShort/1e4, -re.S.buyShort/1e4, v=>v.toFixed(1), '억')}</div></div>
+      <div class="kpi"><div class="l">목표에 필요한 적립기 수익률</div><div class="v">${reqTxt(re.req1)}</div><div class="d">기준 계획 ${reqTxt(re.req0)} · 가정 ${bP.rAcc.toFixed(1)}%</div></div>
+    </div>` : ''}
+    ${ri.notes.length ? `<ul class="checks">${ri.notes.map(n=>`<li><span class="ic no">!</span><span>${esc(lab(n))}</span></li>`).join('')}</ul>` : ''}`;
+
   // ---- 올해 요약 ----
   let kpi = '';
   if(cur){
     const s = cur.saving, f = cur.fin, l = cur.loans.mort, rt = cur.ret;
     kpi = `<div class="kpis k4">
       <div class="kpi"><div class="l">${cur.y}년 저축 달성률${cur.partial?` (${s.months}월까지)`:''}</div><div class="v">${pct(s.rate)}</div>
-        <div class="d">${s.rate==null?badge(false,false,'이 해는 계획 저축 없음'):badge(s.behind, s.rate>=1, s.behind?'⚠ 계획의 80% 미만':s.rate>=1?'✓ 계획 이상':'계획 근처')} 실적 ${amt(s.act)} / 계획 ${amt(s.plan)}${s.planYear!=null&&cur.partial?` (연 ${amt(s.planYear)})`:''}</div></div>
+        <div class="d">${s.months===0?badge(false,false,`아직 ${cur.y}년 지출내역 없음`):s.planYear==null?badge(false,false,'이 해는 계획 저축 없음'):badge(s.behind, s.rate>=1, s.behind?'⚠ 계획의 80% 미만':s.rate>=1?'✓ 계획 이상':'계획 근처')} 실적 ${amt(s.act)} / 계획 ${amt(s.plan)}${s.planYear!=null&&cur.partial?` (연 ${amt(s.planYear)})`:''}</div></div>
       <div class="kpi"><div class="l">금융자산${f.net?' (신용대출 뺀 순액)':''}</div><div class="v">${sgn(f.diff)}</div>
         <div class="d">${badge(f.behind, f.diff>=0, f.behind?'⚠ 계획보다 뒤처짐':f.diff>=0?'✓ 계획보다 앞섬':'계획 근처')} 실적 ${amt(f.act)} / 계획 ${amt(f.plan)}${f.stale?' · ⚠ 오래된 기록':''}</div></div>
       <div class="kpi"><div class="l">주담대 + 신용대출</div><div class="v">${sgn(l.act-l.plan)}</div><div class="d">실적 ${amt(l.act)} / 계획 ${amt(l.plan)}</div></div>
@@ -65,8 +86,9 @@ async function render(pane, ctx){
       금액은 그해 돈(명목)이고 잔액은 연말 기준, 올해는 저축을 지출내역이 있는 달까지 월 비례로, 잔액은 오늘 날짜로 맞춰 비교합니다.</div>
   </section>
   ${kpi}
+  <section class="card"><h2>다시 계획하기</h2>${reHtml}</section>
   <section class="card">
-    <h2>금융자산 — 기준 계획 · 만약에 · 실적</h2>
+    <h2>금융자산 — 기준 계획 · 만약에 · 실적${re?' · 다시 계산':''}</h2>
     <div class="legend" id="ckLg"></div>
     <svg id="ckChart" viewBox="0 0 900 300"></svg>
   </section>
@@ -88,27 +110,29 @@ async function render(pane, ctx){
   </div>`;
 
   pane.querySelector('#ckBase').onchange = e => { STORE.baselineSel = e.target.value; ctx.persist(); render(pane, ctx); };
-  drawChart(pane, ctx, plan, SIM, rows, act);
+  const rb = pane.querySelector('#ckRebase'); if(rb) rb.onclick = ()=>{ rebaseOn = !rebaseOn; render(pane, ctx); };
+  drawChart(pane, ctx, plan, SIM, rows, act, re && re.S, ri.Y);
   ctx.relabel(pane);
   return act;
 }
 
-function drawChart(pane, ctx, plan, whatIf, rows, act){
+function drawChart(pane, ctx, plan, whatIf, rows, act, reS, reY){
   const { frame, el, css, hoverLayer, showTip } = ctx, E = 10000;
   const thisY = rows.length ? rows[rows.length-1].y : 2026;
   const x1 = Math.min(2097, Math.max(plan.p.moveInYear+6, thisY+5));
   const ys = []; for(let y=2026; y<=x1; y++) ys.push(y);
-  const pv = ys.map(y=>plan.out.F[y-2026]/E), wv = ys.map(y=>whatIf.out.F[y-2026]/E);
+  const pv = ys.map(y=>plan.out.F[y-2026]/E), wv = ys.map(y=>whatIf.out.F[y-2026]/E), rv = reS ? ys.map(y=>reS.out.F[y-2026]/E) : [];
   const pts = Object.values(act.years).filter(r=>r.y>=2026 && !r.finEnd.unknown).map(r=>({ x: Math.max(2026, r.partial? r.y-1+r.frac : r.y), v: r.finEnd.v/E, y:r.y }));
-  const all = pv.concat(wv, pts.map(p=>p.v));
+  const all = pv.concat(wv, rv, pts.map(p=>p.v));
   const svg = pane.querySelector('#ckChart'), W=900, H=300, m={l:52,r:16,t:14,b:28};
   const fr = frame(svg, W, H, m, 2026, x1, Math.min(0, ...all)*1.1, Math.max(1, ...all)*1.1, t=>t+'억');
   const line = (vals, color, dash) => el('path', { d:'M'+ys.map((y,i)=>`${fr.x(y)},${fr.y(vals[i])}`).join('L'), fill:'none', stroke:css(color), 'stroke-width':2.2, 'stroke-dasharray':dash||'' }, fr.g);
   line(pv, '--s1'); line(wv, '--s2', '6 4');
+  if(reS){ const ry = ys.filter(y=>y>=reY), rr = ry.map(y=>reS.out.F[y-2026]/E); el('path', { d:'M'+ry.map((y,i)=>`${fr.x(y)},${fr.y(rr[i])}`).join('L'), fill:'none', stroke:css('--s3'), 'stroke-width':2.6 }, fr.g); }
   pts.forEach(p=>el('circle', { cx:fr.x(p.x), cy:fr.y(p.v), r:5, fill:css('--surface-1'), stroke:css('--text-primary'), 'stroke-width':2 }, fr.g));
-  ctx.legend('ckLg', [['기준 계획','--s1'],['만약에 (지금 화면)','--s2'],['실적 (가계부)','dot']]);
+  ctx.legend('ckLg', [['기준 계획','--s1'],['만약에 (지금 화면)','--s2']].concat(reS?[[`다시 계산 (${reY}년 말 실적에서)`,'--s3']]:[]).concat([['실적 (가계부)','dot']]));
   hoverLayer(svg, fr, 2026, x1, (evt, y)=>{ const i=y-2026, p=pts.find(q=>q.y===y);
-    showTip(evt, `<div class="t">${y}년 말 (그해 돈)</div><div class="r"><span><i style="background:var(--s1)"></i>기준 계획</span><b>${ctx.fE(plan.out.F[i])}</b></div><div class="r"><span><i style="background:var(--s2)"></i>만약에</span><b>${ctx.fE(whatIf.out.F[i])}</b></div>${p?`<div class="r"><span>실적</span><b>${ctx.fE(p.v*E)}</b></div>`:''}`); });
+    showTip(evt, `<div class="t">${y}년 말 (그해 돈)</div><div class="r"><span><i style="background:var(--s1)"></i>기준 계획</span><b>${ctx.fE(plan.out.F[i])}</b></div><div class="r"><span><i style="background:var(--s2)"></i>만약에</span><b>${ctx.fE(whatIf.out.F[i])}</b></div>${reS && y>=reY?`<div class="r"><span><i style="background:var(--s3)"></i>다시 계산</span><b>${ctx.fE(reS.out.F[i])}</b></div>`:''}${p?`<div class="r"><span>실적</span><b>${ctx.fE(p.v*E)}</b></div>`:''}`); });
 }
 root.RetireCheck = { render };
 })(window);

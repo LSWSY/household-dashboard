@@ -197,7 +197,35 @@ function compare(plan, whatIf, act, wifePath){
   return { rows, flows, extra };
 }
 
-const ACTUALS = { WON, BIG_TX, ACCOUNT_ROLES, LOAN_ROLES, OWNERS, CATEGORY_ROLES, guessAccount, guessCategory, withGuesses, compare, categoriesOf, balanceAt, savingsOfYear, bigTxCandidates, compute };
+// ---- 다시 계산하기 입력 (4단계) ----
+// 가장 최근에 끝난 해(Y)의 연말 실적으로 엔진 actuals 를 만든다. 그 이전 해의 실적은 차트의 점으로만 쓴다.
+function rebaseInput(plan, act, today){
+  const P = plan.p, Y = +today.slice(0,4) - 1, r = act.years[Y];
+  if(Y < 2026) return { ok:false, why:`${Y+1}년이 끝난 뒤(${Y+2}년 1월부터) ${Y+1}년 연말 실적으로 다시 계산할 수 있습니다.` };
+  if(!r) return { ok:false, why:`${Y}년 실적이 없습니다.` };
+  const has = role => Object.values(act.mapping.accounts).some(a=>a.role===role);
+  const notes = [];
+  // 계획에 신용대출이 없는 해면 실제 신용대출·마이너스통장은 금융자산에서 뺀 순액으로 (엔진은 빌린 돈을 마이너스 현금으로 계산)
+  const planCredit = P.moveMode==='B' && plan.buyCredit>0 && Y>=P.move2Year;
+  const a = { F: r.finEnd.v - (planCredit ? 0 : r.loans.credit.v) };
+  if(has('pension')) a.RA = r.pension.v;
+  if(has('mortgage')) a.mort = r.loans.mortgage.v;
+  if(has('otherLoan')) a.unsec = r.loans.otherLoan.v;
+  // 이미 일어난 이벤트: 실적 연결에서 계획 이벤트에 연결한 거래 중 Y년 말까지 일어난 것
+  const kOf = {}; for(const e of plan.out.cev) if(e.k) kOf[e.t] = e.k;
+  const done = [...new Set(act.bigTx.filter(b=>b.link && kOf[b.link] && b.date<=`${Y}-12-31`).map(b=>kOf[b.link]))];
+  const overrides = {};
+  if(has('stock') && Y < P.stockYear && !done.includes('stock')) overrides.stock = r.stock.v;
+  // 안내
+  if(r.finEnd.stale) notes.push(`${Y}년 말 금융자산 중 ${r.finEnd.asOf} 기록을 쓴 계좌가 있습니다. 연말 평가액으로 갱신하면 더 정확해집니다.`);
+  if(Y < P.moveInYear && has('reloc') && Math.abs(r.loans.reloc.v - P.relocLoan) >= 1)
+    notes.push(`실제 이주비 대출 잔액(${Math.round(r.loans.reloc.v).toLocaleString()}만)이 계획(${Math.round(P.relocLoan).toLocaleString()}만)과 다릅니다. 입주 정산은 공식대로 계산하니 ⑪ 고정 사실의 '이주비 대출'을 고쳐 주세요.`);
+  const passed = plan.out.cev.filter(e=>e.k && e.y<=Y && !done.includes(e.k));
+  if(passed.length) notes.push(`계획상 ${Y}년까지 일어났어야 하지만 연결한 거래가 없는 이벤트: ${passed.map(e=>`${e.t} (${e.y})`).join(', ')}. 다시 계산에서는 지난 일로 보고 앞으로 반영하지 않으니, 아직 안 일어났다면 계획의 연도를 고쳐 주세요.`);
+  return { ok:true, Y, actuals:{ years:{ [Y]: a }, done }, overrides, notes };
+}
+
+const ACTUALS = { WON, BIG_TX, ACCOUNT_ROLES, LOAN_ROLES, OWNERS, CATEGORY_ROLES, guessAccount, guessCategory, withGuesses, compare, rebaseInput, categoriesOf, balanceAt, savingsOfYear, bigTxCandidates, compute };
 root.RetireActuals = ACTUALS;
 if(typeof module!=='undefined') module.exports = ACTUALS;
 })(typeof window!=='undefined' ? window : globalThis);

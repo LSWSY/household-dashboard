@@ -619,7 +619,7 @@ document.getElementById("btnBaseline").onclick=()=>{
   if(STORE.baselines.some(b=>b.name===n)){ alert("같은 이름의 기준 계획이 있습니다. 다른 이름을 써 주세요."); return; }
   STORE.baselines.push({ name:n, date:today(), from:STORE.active, P:JSON.parse(JSON.stringify(P)) }); STORE.baselineSel = n; persist();
   alert(`'${n}'을(를) 기준 계획으로 고정했습니다. 계획 점검 탭에서 실적과 비교합니다.`); };
-function checkCtx(){ return { P, SIM, STORE, DEFAULTS, normalize, simulate, wifeFund, lab, relabel, persist, frame, el, css, niceTicks, hoverLayer, showTip, hideTip, legend, fE }; }
+function checkCtx(){ return { P, SIM, STORE, DEFAULTS, normalize, simulate, wifeFund, requiredReturn, lab, relabel, persist, frame, el, css, niceTicks, hoverLayer, showTip, hideTip, legend, fE }; }
 document.getElementById("btnReset").onclick=()=>{ P=Object.assign({},DEFAULTS); pinned=null; document.getElementById("swPin").checked=false; syncInputs(); changed(); markPresets(); };
 
 buildPanels(); buildPresets(); fillScen(); changed(); setCursor(cursorYear); markPresets(); relabel(ROOT);

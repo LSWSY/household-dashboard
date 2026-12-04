@@ -29,7 +29,10 @@ test('옛 설정 파일의 키 이름을 바꾸고 빠진 키를 채운다', () 
 });
 
 test('회귀: 인수인계서 5절 기준값 5개 시나리오 (소수 셋째 자리)', { skip: !fixture && '개인 픽스처 없음' }, () => {
-  for (const c of fixture.cases) assert.deepEqual(row(EN.simulate(SC.normalize(c.over, fixture.base))), c.expect, c.name);
+  for (const c of fixture.cases) {
+    assert.deepEqual(row(EN.simulate(SC.normalize(c.over, fixture.base))), c.expect, c.name);
+    assert.deepEqual(row(EN.simulate(SC.normalize(c.over, fixture.base), null, { years:{}, done:[] })), c.expect, c.name + ' (빈 actuals)');
+  }
 });
 
 test('회귀: 원본 시뮬레이터와 연도별 결과가 완전히 같다', { skip: !(fixture && orig) && '원본·개인 픽스처 없음' }, () => {
