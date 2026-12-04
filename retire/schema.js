@@ -37,6 +37,7 @@ const CONTROLS = [
   {id:"shelterPct",l:"금융자산 중 연금계좌·ISA 비중 (여기서 나온 배당·이자는 건보 소득에서 빠짐)",u:"%",min:0,max:100,step:5,v:30},
   {id:"privPenHI",l:"사적연금(IRP 연금 수령액)도 건보 소득에 50% 반영 (개편 논의 대비)",type:"check",v:false},
   {id:"cashReal",l:"재개발 기간 현금 실질수익률 (예금·단기채)",u:"%",min:-1,max:3,step:0.1,v:0.5},
+  {id:"rMove",l:"학군 이사(B안) 매수 자금 실질수익률 (입주 다음 해~이사 연도, 예금·단기채 위주)",u:"%",min:-1,max:6,step:0.1,v:1.0,legacy:"rAcc"},
  ]},
  {g:"④ 저축 · 자녀 증여", items:[
   {id:"save2728",l:"1구간 연 저축 (2027년 ~ 1구간 마지막 해)",u:"만원/년",min:0,max:5000,step:10,v:1000},
@@ -158,6 +159,14 @@ function normalize(obj, base){
   for(const k in (obj||{})) out[ALIASES[k]||k] = obj[k];
   return out;
 }
+// 기준 계획(고정한 계획)을 읽을 때: 고정 뒤에 추가된 변수는 스키마 기본값 대신 '추가되기 전과 같은 계산'이 되는 값으로 채운다.
+// 변수 정의의 legacy 가 그 값 — 문자열이면 같은 계획의 다른 변수 값(예: rMove → rAcc), 아니면 그 값 자체.
+// 새 변수를 추가할 때는 legacy 를 꼭 적는다.
+function normalizeFrozen(obj, base){
+  const out = normalize(obj, base);
+  CONTROLS.forEach(g=>g.items.forEach(c=>{ if(c.legacy!==undefined && !(c.id in (obj||{}))) out[c.id] = typeof c.legacy==="string" ? out[c.legacy] : c.legacy; }));
+  return out;
+}
 // 시나리오 버튼: p 는 화면 단위(억)로 적고 누를 때 내부 단위로 바꾼다
 const PRESETS = [
  {n:"기본안 (모두 해제)", p:{}, grp:""},
@@ -172,7 +181,7 @@ const PRESETS = [
  {n:"저축 연 2% 증액", p:{saveGrowth:2}, grp:"저축·증여"},
  {n:"증여 4회차 · 저축 차감", p:{giftRounds:4,giftFunding:"saving"}, grp:"저축·증여"},
 ];
-const SCHEMA = { E, CONTROLS, DEFAULTS, ALIASES, normalize, PRESETS };
+const SCHEMA = { E, CONTROLS, DEFAULTS, ALIASES, normalize, normalizeFrozen, PRESETS };
 root.RetireSchema = SCHEMA;
 if(typeof module!=='undefined') module.exports = SCHEMA;
 })(typeof window!=='undefined' ? window : globalThis);

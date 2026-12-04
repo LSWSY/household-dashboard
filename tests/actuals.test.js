@@ -148,3 +148,9 @@ test('큰 현금 흐름은 계획 이벤트별로 연결한 거래를 모으고,
   assert.deepEqual([c.flows[0].plan, c.flows[0].act, c.flows[0].actYears], [5000, 4800, [2027]]);
   assert.equal(c.extra.length, 1);
 });
+test('수익률 가정: B안이면 입주 다음 해~이사 연도는 매수 자금 수익률(rMove)', () => {
+  const ass = over => A.compare(fakePlan(over), fakePlan(), fakeAct(), {}).rows.find(r => r.y === 2027).ret.assume;
+  near(ass({ moveInYear:2026, moveMode:'B', move2Year:2027, rMove:1 }), 0.01, 'B안 이사 연도');
+  near(ass({ moveInYear:2026, moveMode:'none', move2Year:2027, rMove:1 }), 0.03, '이사 안 함 → 적립기');
+  near(ass({ moveInYear:2026, moveMode:'B', move2Year:2026, rMove:1 }), 0.03, '이사 뒤 → 적립기');
+});
