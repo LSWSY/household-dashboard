@@ -75,3 +75,16 @@ test('rebaseInput: 가장 최근에 끝난 해의 연말 실적과 그때까지 
   assert.deepEqual(r.overrides, {});                                         // 이미 판 우리사주는 시작값으로 안 씀
   assert.ok(r.notes.some(n => n.includes('이주비')));
 });
+
+test('계획 종료 나이 뒤에 바닥나는 것은 고갈로 세지 않는다', () => {
+  // 예시 출생 연도면 시뮬레이션 마지막 해(2097)가 100세를 넘는다. 100세엔 남고 그 뒤에 바닥나는 경우
+  const p = Object.assign({}, base, { saveAfter:6350, legacyGoal:0, endAge:100 });
+  assert.ok(2097 - p.birthYear > p.endAge);
+  const S = EN.simulate(p);
+  assert.ok(S.out.short.slice(p.birthYear + p.endAge + 1 - 2026).some(v => v > 1), '100세 뒤에는 부족분이 있음');
+  assert.equal(S.depleteAge, null);
+  assert.ok(S.atGoal >= p.legacyGoal && S.atGoal > 0);
+  // 계획 종료 나이 안에서 바닥나면 그대로 고갈
+  const T = EN.simulate(Object.assign({}, p, { saveAfter:3000 }));
+  assert.ok(T.depleteAge !== null && T.depleteAge <= p.endAge);
+});
