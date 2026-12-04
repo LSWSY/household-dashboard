@@ -178,8 +178,8 @@ function compare(plan, whatIf, act, wifePath){
       midLoan:{ plan: (y >= P.midPayYear && y < P.moveInYear) ? burden*0.40 : 0, act: r.loans.midLoan.v },
       unsec:  { plan: y < P.oldSaleYear ? P.unsecDebt : 0, act: r.loans.otherLoan.v },
     };
-    // 수익률 가정(실질): 입주 연도까지 현금 수익률, 그 뒤 은퇴 전 적립기, 은퇴 후
-    const assume = y <= P.moveInYear ? P.cashReal : (y < plan.R ? P.rAcc : P.rRet);
+    // 수익률 가정(실질): 입주 연도까지 현금 수익률, B안이면 이사 연도까지 매수 자금 수익률, 그 뒤 은퇴 전 적립기, 은퇴 후 — engine.js 의 rF 와 같은 규칙
+    const assume = y <= P.moveInYear ? P.cashReal : (P.moveMode==="B" && y <= P.move2Year ? P.rMove : (y < plan.R ? P.rAcc : P.rRet));
     const tx = plan.out.tx[y] || {};
     rows.push({ y, partial: r.partial, frac, act: r, saving, fin, loans,
       ret: { act: r.ret.real, nominal: r.ret.nominal, assume: assume/100, unlinkedBig: r.ret.unlinkedBig },

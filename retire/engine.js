@@ -181,7 +181,7 @@ function simulate(Pp, overrides, actuals){
   const limitOf = b => b.k<=10 ? bal(b)/(11-b.k)*1.2 : Infinity;
   for(let y=2027;y<=2097;y++){
     const working = y<R, age = y-p.birthYear;
-    const rF = y<=moveY ? nom(p.cashReal) : (working ? nom(p.rAcc) : nom(p.rRet));
+    const rF = y<=moveY ? nom(p.cashReal) : (p.moveMode==="B" && y<=p.move2Year ? nom(p.rMove) : (working ? nom(p.rAcc) : nom(p.rRet)));
     const Fprev = F;
     F *= 1+(F<0 ? pct(p.creditRate) : rF);   // 현금이 마이너스면 그만큼 빌린 것으로 보고 신용대출 금리를 적용
     if(!working && p.taxDrag && F>0) F -= Math.max(Fprev,0)*pct(p.divYield)*0.154;

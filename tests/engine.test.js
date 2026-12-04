@@ -6,6 +6,8 @@ const EN = require('../retire/engine.js'), SC = require('../retire/schema.js');
 const { loadOriginal, row } = require('./original.js');
 const FIX = path.join(__dirname, 'fixtures', 'regression.local.json');
 const fixture = fs.existsSync(FIX) ? JSON.parse(fs.readFileSync(FIX, 'utf8')) : null;
+// 개인 기본값에 없는 새 변수(예: rMove)는 화면(ui.js)처럼 스키마 기본값으로 채운다
+if (fixture) fixture.base = SC.normalize(fixture.base, SC.DEFAULTS);
 const orig = fixture && fixture.originalPath ? loadOriginal(path.resolve(__dirname, '..', fixture.originalPath)) : null;
 const presetOver = (pr, controls) => { const o = {}; for (const k in pr.p) { const c = controls.flatMap(g => g.items).find(x => x.id === k); o[k] = c && c.scale ? pr.p[k] * c.scale : pr.p[k]; } return o; };
 
