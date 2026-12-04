@@ -316,6 +316,7 @@ select, .plain-input{
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
 .toast.error{background:var(--rust);}
 </style>
+<link rel="stylesheet" href="retire/ui.css"/>
 </head>
 <body>
 <div id="google-login-screen" class="lock-screen">
@@ -357,6 +358,7 @@ select, .plain-input{
     <button data-tab="expenses">월 지출 내역</button>
     <button data-tab="items">자산·부채 관리</button>
     <button data-tab="history">히스토리</button>
+    <button data-tab="retire">은퇴 로드맵</button>
     <span class="tab-indicator" id="tab-indicator"></span>
   </nav>
 
@@ -365,6 +367,7 @@ select, .plain-input{
   <div id="tab-expenses" class="tab-panel" style="display:none"></div>
   <div id="tab-items" class="tab-panel" style="display:none"></div>
   <div id="tab-history" class="tab-panel" style="display:none"></div>
+  <div id="tab-retire" class="tab-panel" style="display:none"></div>
 </div>
 
 <div class="modal-overlay" id="modal-overlay">
@@ -567,6 +570,7 @@ function renderCurrentTab(){
   else if(currentTab==='expenses') renderExpensesTab();
   else if(currentTab==='items') renderItemsTab();
   else if(currentTab==='history') renderHistoryTab();
+  else if(currentTab==='retire') RetireUI.mount(document.getElementById('tab-retire'));
 }
 
 /* ============ 파이차트 SVG 생성 ============ */
@@ -1902,7 +1906,7 @@ async function openVersionHistoryModal(){
   `;
   openModal();
   try{
-    const res = await fetch(`https://api.github.com/repos/${VERSION_HISTORY_REPO}/commits?per_page=30&path=index.html`);
+    const res = await fetch(`https://api.github.com/repos/${VERSION_HISTORY_REPO}/commits?per_page=30`);
     if(!res.ok) throw new Error('HTTP '+res.status);
     const commits = await res.json();
     const listEl = document.getElementById('version-history-list');
@@ -2020,5 +2024,12 @@ document.getElementById('google-signin-btn').addEventListener('click', async ()=
   }
 });
 </script>
+<script src="retire/rules2026.js"></script>
+<script src="retire/engine.js"></script>
+<script src="retire/schema.js"></script>
+<script src="retire/actuals.js"></script>
+<script src="retire/link-ui.js"></script>
+<script src="retire/check-ui.js"></script>
+<script src="retire/ui.js"></script>
 </body>
 </html>
