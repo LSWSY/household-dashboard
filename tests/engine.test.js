@@ -7,6 +7,7 @@ const { loadOriginal, row } = require('./original.js');
 const FIX = path.join(__dirname, 'fixtures', 'regression.local.json');
 const fixture = fs.existsSync(FIX) ? JSON.parse(fs.readFileSync(FIX, 'utf8')) : null;
 // 개인 기본값에 없는 새 변수(예: rMove)는 화면(ui.js)처럼 스키마 기본값으로 채운다
+const rawBase = fixture && fixture.base;
 if (fixture) fixture.base = SC.normalize(fixture.base, SC.DEFAULTS);
 const orig = fixture && fixture.originalPath ? loadOriginal(path.resolve(__dirname, '..', fixture.originalPath)) : null;
 const presetOver = (pr, controls) => { const o = {}; for (const k in pr.p) { const c = controls.flatMap(g => g.items).find(x => x.id === k); o[k] = c && c.scale ? pr.p[k] * c.scale : pr.p[k]; } return o; };
@@ -35,6 +36,20 @@ test('회귀: 인수인계서 5절 기준값 5개 시나리오 (소수 셋째 �
     assert.deepEqual(row(EN.simulate(SC.normalize(c.over, fixture.base))), c.expect, c.name);
     assert.deepEqual(row(EN.simulate(SC.normalize(c.over, fixture.base), null, { years:{}, done:[] })), c.expect, c.name + ' (빈 actuals)');
   }
+});
+
+test('기준 계획에 없는 새 변수는 추가되기 전과 같은 계산이 되는 값(legacy)으로 채운다', () => {
+  const frozen = { moveMode:'B', rAcc:4.2 };
+  assert.equal(SC.normalizeFrozen(frozen).rMove, 4.2);                       // rMove → 그 계획의 rAcc
+  assert.equal(SC.normalizeFrozen({ rMove:1.5, rAcc:4.2 }).rMove, 1.5);      // 고정 때 있던 값은 그대로
+  assert.equal(SC.normalize(frozen).rMove, SC.DEFAULTS.rMove);               // 일반 시나리오·설정 파일은 스키마 기본값
+  const p = SC.normalizeFrozen(frozen), q = Object.assign({}, p, { rMove: SC.DEFAULTS.rMove });
+  assert.notDeepEqual(EN.simulate(q).out.F, EN.simulate(p).out.F);           // 채우는 값이 실제로 결과를 가른다
+});
+
+test('회귀: rMove 가 없는 기준 계획은 rMove 추가 전 결과 그대로', { skip: !fixture && '개인 픽스처 없음' }, () => {
+  for (const c of fixture.cases)
+    assert.deepEqual(row(EN.simulate(SC.normalizeFrozen(c.over, rawBase))), c.frozenExpect || c.expect, c.name);
 });
 
 test('회귀: 원본 시뮬레이터와 연도별 결과가 완전히 같다', { skip: !(fixture && orig) && '원본·개인 픽스처 없음' }, () => {
