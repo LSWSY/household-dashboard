@@ -1906,7 +1906,7 @@ async function openVersionHistoryModal(){
   `;
   openModal();
   try{
-    const res = await fetch(`https://api.github.com/repos/${VERSION_HISTORY_REPO}/commits?per_page=30&path=index.html`);
+    const res = await fetch(`https://api.github.com/repos/${VERSION_HISTORY_REPO}/commits?per_page=30`);
     if(!res.ok) throw new Error('HTTP '+res.status);
     const commits = await res.json();
     const listEl = document.getElementById('version-history-list');
