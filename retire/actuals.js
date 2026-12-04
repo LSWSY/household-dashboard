@@ -1,0 +1,149 @@
+/* 은퇴 로드맵 — 가계부 실적 집계 (화면 없음, 브라우저·Node 공용)
+   입력: 가계부 데이터 { config, balances, history, expenses:{연도:{월:[...]}}, ledgers:{연도:{월:{husband,wife}}} } (원)
+         매핑 { accounts:{계좌id:{role, owner}}, categories:{카테고리:role}, bigTx:{후보key:연결할 이벤트} }
+   출력: 연도별 실적 (만원, 명목) */
+(function(root){
+'use strict';
+const WON = 10000;            // 원 → 만원
+const BIG_TX = 1e7;           // 큰 거래 후보: 잔액 변동 1,000만원 이상
+const STALE_DAYS = 62;        // 기준일에서 이만큼 떨어진 기록이면 '오래된 기록'
+const ACCOUNT_ROLES = { fin:'금융자산', pension:'퇴직연금', mortgage:'주담대', credit:'신용대출', reloc:'이주비', otherLoan:'기타 대출', deposit:'월세 보증금', none:'제외' };
+const LOAN_ROLES = ['mortgage','credit','reloc','otherLoan'];
+const OWNERS = { husband:'남편', wife:'아내', joint:'공동', '':'미지정' };
+const CATEGORY_ROLES = { none:'일반 지출', holdTax:'보유세 (재산세·종부세)', hi:'건강보험료', child:'육아·교육비', loanPrincipal:'대출 원금 상환', excludeSaving:'저축 계산에서 제외' };
+
+// ---- 자동 추정 (이름 키워드) ----
+function guessAccount(item, type){
+  const n = item.name || '';
+  let role;
+  if(type==='liability') role = /주담대|주택담보|잔금/.test(n) ? 'mortgage' : /신용|마이너스/.test(n) ? 'credit' : /이주비/.test(n) ? 'reloc' : 'otherLoan';
+  else role = /IRP|퇴직|DC|DB|연금/i.test(n) ? 'pension' : /보증금/.test(n) ? 'deposit' : 'fin';
+  const owner = /아내|와이프|부인/.test(n) ? 'wife' : /남편/.test(n) ? 'husband' : /공동/.test(n) ? 'joint' : '';
+  return { role, owner };
+}
+function guessCategory(name){
+  return /재산세|종부세|보유세/.test(name) ? 'holdTax' : /건강보험|건보/.test(name) ? 'hi'
+    : /육아|교육|아이|유치원|어린이집|학원|기저귀|분유/.test(name) ? 'child' : /원금|대출 ?상환/.test(name) ? 'loanPrincipal' : 'none';
+}
+// 저장된 매핑에 없는 계좌·카테고리는 추정값으로 채운다 (guessed=true 로 표시)
+function withGuesses(data, mapping){
+  const m = { accounts:{}, categories:{}, bigTx:Object.assign({}, (mapping||{}).bigTx) };
+  const saved = mapping || {};
+  for(const [type, list] of [['asset', data.config.assets||[]], ['liability', data.config.liabilities||[]]])
+    for(const it of list){ const s = (saved.accounts||{})[it.id]; m.accounts[it.id] = s ? Object.assign({type, guessed:false}, s) : Object.assign({type, guessed:true}, guessAccount(it, type)); }
+  for(const c of categoriesOf(data)){ const s = (saved.categories||{})[c]; m.categories[c] = s ? { role:s, guessed:false } : { role:guessCategory(c), guessed:true }; }
+  return m;
+}
+function categoriesOf(data){
+  const set = new Set();
+  for(const y in data.expenses||{}) for(const mo in data.expenses[y]) for(const e of data.expenses[y][mo]||[]) if((e.category||'').trim()) set.add(e.category.trim());
+  for(const y in data.ledgers||{}) for(const mo in data.ledgers[y]) for(const p of ['husband','wife']){ const d=(data.ledgers[y][mo]||{})[p]; if(d) Object.keys(d.baseline||{}).forEach(c=>set.add(c)); }
+  return [...set].sort();
+}
+
+// ---- 잔액 다시 만들기 ----
+const dayDiff = (a,b) => Math.round((Date.parse(a)-Date.parse(b))/864e5);
+// date(YYYY-MM-DD) 그날 끝의 잔액(원). 기록이 없으면 지금 잔액을 쓰고 asOf=null
+function balanceAt(type, id, date, data){
+  const list = ((data.history||{})[type==='liability'?'liability':'asset']||{})[id] || [];
+  const cur = ((data.balances||{})[type==='liability'?'liabilities':'assets']||{})[id] || 0;
+  if(!list.length) return { v:cur, asOf:null };
+  let last = null; for(const h of list) if(h.date<=date) last = h;
+  if(last) return { v:Number(last.value)||0, asOf:last.date };
+  const first = list[0];
+  if(first.note==='항목 신규 등록') return { v:0, asOf:first.date };   // 그때는 없던 계좌
+  return { v:(Number(first.value)||0)-(Number(first.delta)||0), asOf:null };
+}
+function sumRole(roles, date, data, m, owner){
+  let v = 0, oldest = null, unknown = false;
+  for(const id in m.accounts){ const a = m.accounts[id]; if(!roles.includes(a.role)) continue; if(owner!=null && (a.owner||'')!==owner) continue;
+    const b = balanceAt(a.type, id, date, data); v += b.v;
+    if(b.asOf===null) unknown = true; else if(!oldest || Math.abs(dayDiff(date,b.asOf))>Math.abs(dayDiff(date,oldest))) oldest = b.asOf; }
+  return { v:v/WON, asOf:oldest, unknown, stale: oldest!=null && Math.abs(dayDiff(date, oldest))>STALE_DAYS };
+}
+
+// ---- 지출내역의 '저축'건 분류 ----
+// 그달 가계부에서 그 카테고리에 지정한 통장으로 행선지를 정한다
+function destOf(data, y, mo, person, cat){
+  const d = (((data.ledgers||{})[y]||{})[mo]||{})[person];
+  return d && d.accounts ? (d.accounts[cat]||'') : '';
+}
+function savingsOfYear(data, m, y){
+  const r = { total:0, toFin:0, toPension:0, unlinked:0, principal:0, excluded:0, byMonth:Array(12).fill(0), months:0 };
+  const months = (data.expenses||{})[y] || {};
+  for(const mo in months){ let any = false;
+    for(const e of months[mo]||[]){
+      if(e.kind!=='저축') continue; any = true;
+      const amt = (Number(e.amount)||0)/WON, cat = (e.category||'').trim(), crole = (m.categories[cat]||{}).role;
+      if(crole==='excludeSaving'){ r.excluded += amt; continue; }
+      const acc = destOf(data, y, mo, e.person, cat), a = m.accounts[acc];
+      if(crole==='loanPrincipal' || (a && a.type==='liability')){ r.principal += amt; continue; }
+      if(a && a.role==='none'){ r.excluded += amt; continue; }
+      r.total += amt; r.byMonth[mo-1] += amt;
+      if(!a) r.unlinked += amt; else if(a.role==='pension') r.toPension += amt; else r.toFin += amt;
+    }
+    if(any) r.months++;
+  }
+  return r;
+}
+function categorySum(data, m, y, role){
+  let t = 0, months = new Set(); const all = (data.expenses||{})[y] || {};
+  for(const mo in all) for(const e of all[mo]||[]){ const cat=(e.category||'').trim(); if((m.categories[cat]||{}).role!==role || e.kind==='저축') continue; t += (Number(e.amount)||0)/WON; months.add(mo); }
+  return { total:t, months:months.size };
+}
+
+// ---- 큰 거래 후보 ----
+function bigTxCandidates(data, m){
+  const out = [];
+  for(const [type, key] of [['asset','asset'],['liability','liability']]){
+    const h = (data.history||{})[key] || {};
+    for(const id in h) (h[id]||[]).forEach((e,i)=>{ if(Math.abs(Number(e.delta)||0) < BIG_TX) return;
+      const list = type==='asset' ? data.config.assets : data.config.liabilities, it = (list||[]).find(x=>x.id===id);
+      const k = `${type}:${id}:${i}`;
+      out.push({ key:k, type, id, name: it ? it.name : '(삭제된 계좌)', date:e.date, y:+e.date.slice(0,4), delta:(Number(e.delta)||0)/WON, note:e.note||'', link:(m.bigTx||{})[k]||'', role:(m.accounts[id]||{}).role });
+    }); }
+  return out.sort((a,b)=>a.date<b.date?-1:1);
+}
+
+// ---- 연도별 실적 ----
+// opts: { today:'YYYY-MM-DD', infl:물가(%) }
+function compute(data, mapping, opts){
+  const m = withGuesses(data, mapping), today = opts.today, thisYear = +today.slice(0,4);
+  const big = bigTxCandidates(data, m);
+  const years = new Set([thisYear]);
+  for(const y in data.expenses||{}) years.add(+y);
+  for(const key of ['asset','liability']) for(const id in (data.history||{})[key]||{}) for(const e of data.history[key][id]||[]) years.add(+e.date.slice(0,4));
+  const rows = {};
+  for(const y of [...years].filter(y=>y<=thisYear).sort()){
+    const start = `${y-1}-12-31`, end = y===thisYear ? today : `${y}-12-31`;
+    const frac = y===thisYear ? Math.max(1, dayDiff(today, start))/365 : 1;
+    const finS = sumRole(['fin'], start, data, m), finE = sumRole(['fin'], end, data, m);
+    const sav = savingsOfYear(data, m, y);
+    // 금융자산 순입금 = 저축(금융자산·미지정 통장으로 간 몫) + 연결한 큰 거래 중 금융자산 계좌 몫
+    const linkedIn = big.filter(b=>b.y===y && b.role==='fin' && b.link && b.link!=='ignore').reduce((t,b)=>t+b.delta,0);
+    const unlinkedBig = big.filter(b=>b.y===y && b.role==='fin' && !b.link).length;
+    const netIn = sav.toFin + sav.unlinked + linkedIn;
+    const denom = finS.v + netIn/2;
+    const nominal = denom>0 ? (finE.v - finS.v - netIn)/denom : null;
+    const infl = Math.pow(1+(opts.infl||0)/100, frac) - 1;
+    // 대출 원금 상환: 부채 잔액이 줄어든 기록(연결한 큰 거래 = 대출 실행·일시 상환 등은 제외)
+    let principalHist = 0;
+    for(const id in m.accounts){ const a=m.accounts[id]; if(a.type!=='liability' || a.role==='none') continue;
+      (((data.history||{}).liability||{})[id]||[]).forEach((e,i)=>{ if(+e.date.slice(0,4)!==y) return; const d=Number(e.delta)||0; if(d<0 && !(m.bigTx||{})[`liability:${id}:${i}`]) principalHist += -d/WON; }); }
+    const owners = {}; for(const o of ['husband','wife','joint','']) owners[o] = sumRole(['fin'], end, data, m, o).v;
+    const loans = {}; for(const r of LOAN_ROLES) loans[r] = sumRole([r], end, data, m);
+    rows[y] = { y, partial: y===thisYear, frac, start, end,
+      saving: sav, finStart: finS, finEnd: finE, finDelta: finE.v-finS.v,
+      ret: { nominal, real: nominal==null ? null : (1+nominal)/(1+infl)-1, netIn, linkedIn, unlinkedBig },
+      pension: sumRole(['pension'], end, data, m), deposit: sumRole(['deposit'], end, data, m),
+      loans, loanTotal: LOAN_ROLES.reduce((t,r)=>t+loans[r].v,0), principalHist,
+      holdTax: categorySum(data, m, y, 'holdTax'), hi: categorySum(data, m, y, 'hi'), child: categorySum(data, m, y, 'child'),
+      finByOwner: owners };
+  }
+  return { mapping: m, bigTx: big, years: rows };
+}
+
+const ACTUALS = { WON, BIG_TX, ACCOUNT_ROLES, LOAN_ROLES, OWNERS, CATEGORY_ROLES, guessAccount, guessCategory, withGuesses, categoriesOf, balanceAt, savingsOfYear, bigTxCandidates, compute };
+root.RetireActuals = ACTUALS;
+if(typeof module!=='undefined') module.exports = ACTUALS;
+})(typeof window!=='undefined' ? window : globalThis);
