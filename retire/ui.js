@@ -20,7 +20,11 @@ const { CONTROLS, PRESETS, normalize } = root.RetireSchema;
 STORE.items = STORE.items || {}; STORE.labels = STORE.labels || {}; STORE.events = STORE.events || [];
 let DEFAULTS = normalize(STORE.base || {}, root.RetireSchema.DEFAULTS);
 if(!STORE.active || !STORE.items[STORE.active]){ STORE.active = Object.keys(STORE.items)[0] || "기본"; }
-let P = normalize(STORE.items[STORE.active], DEFAULTS);
+// ⑪ 고정 사실(출생 연도·입사 시점·부채 등)은 시나리오와 상관없는 사실 — 개인 기본값(STORE.base)에서만 가져온다.
+// 시나리오·기준 계획에 예전 값이 저장돼 있어도 불러올 때 덮어쓴다.
+const FACT_KEYS = CONTROLS.find(g=>g.g.startsWith("⑪")).items.map(c=>c.id);
+const withFacts = p => { if(STORE.base) for(const k of FACT_KEYS) p[k] = DEFAULTS[k]; return p; };
+let P = withFacts(normalize(STORE.items[STORE.active], DEFAULTS));
 let ACT = null; // 가계부 실적 (RetireActuals.compute 결과)
 STORE.baselines = STORE.baselines || [];
 let REAL = true, pinned = null, showTable = false, cursorYear = 2057, playing = null;
@@ -69,7 +73,7 @@ function ctlHTML(c){
 function groupHTML(g, open){ const key=g.g.slice(0,1); return `<details ${open?"open":""}><summary>${g.g}</summary>${g.items.map(ctlHTML).join("")}${HINTS[key]?`<div class="hint">${HINTS[key]}</div>`:""}</details>`; }
 function buildPanels(){
   document.querySelectorAll(".side[data-groups]").forEach(a=>{ a.innerHTML=a.dataset.groups.split(",").map((gi,j)=>groupHTML(CONTROLS[+gi], true)).join(""); });
-  document.getElementById("allvars").innerHTML=[[0,1,2],[3,4,5],[6,7,8,9]].map(col=>`<section class="card">${col.map(gi=>groupHTML(CONTROLS[gi],true)).join("")}</section>`).join("");
+  document.getElementById("allvars").innerHTML=[[0,1,2],[3,4,5],[6,7,8,9,10]].map(col=>`<section class="card">${col.map(gi=>groupHTML(CONTROLS[gi],true)).join("")}</section>`).join("");
   const QUICK=["goalMonthly","lateAge","lateMonthly","goalAge","legacyGoal","rAcc","saveAfter","saveGrowth","retireMe","newValue","moveMode","giftRounds"];
   document.getElementById("quick").innerHTML=QUICK.map(k=>ctlHTML(CTL[k])).join("");
   document.querySelectorAll("[data-k]").forEach(inp=>{
@@ -80,7 +84,8 @@ function buildPanels(){
       if(inp.type==="checkbox") v=inp.checked;
       else if(inp.tagName==="SELECT"){ v=isNaN(+inp.value)? inp.value : +inp.value; }
       else { if(inp.value===""||isNaN(+inp.value)) return; v=+inp.value*(c.scale||1); }
-      P[c.id]=v; syncInputs(inp); changed(); markPresets();
+      P[c.id]=v; if(STORE.base && FACT_KEYS.includes(c.id)){ STORE.base[c.id]=v; DEFAULTS[c.id]=v; } // 고정 사실은 모든 시나리오 공통
+      syncInputs(inp); changed(); markPresets();
     });
   });
 }
@@ -592,7 +597,7 @@ document.getElementById("swTable").onchange=e=>{ showTable=e.target.checked; ren
 const scenSel = document.getElementById("rScen");
 function fillScen(){ scenSel.innerHTML = Object.keys(Object.assign({[STORE.active]:1}, STORE.items)).map(n=>`<option ${n===STORE.active?"selected":""}>${n.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}</option>`).join("");
   document.getElementById("rNote").textContent = STORE.base ? "" : " · 지금은 예시값입니다 — '파일 불러오기'로 개인 설정 파일을 불러오세요"; }
-function useScenario(name){ STORE.active = name; P = normalize(STORE.items[name], DEFAULTS); pinned=null; document.getElementById("swPin").checked=false; fillScen(); syncInputs(); changed(); markPresets(); }
+function useScenario(name){ STORE.active = name; P = withFacts(normalize(STORE.items[name], DEFAULTS)); pinned=null; document.getElementById("swPin").checked=false; fillScen(); syncInputs(); changed(); markPresets(); }
 scenSel.onchange = ()=>useScenario(scenSel.value);
 document.getElementById("btnSaveAs").onclick=()=>{ const n=(prompt("시나리오 이름 (예: 발표안, 보수안 700)", "")||"").trim(); if(!n) return;
   if(STORE.items[n] && !confirm(`'${n}' 시나리오를 지금 값으로 덮어쓸까요?`)) return;
@@ -619,7 +624,7 @@ document.getElementById("btnBaseline").onclick=()=>{
   if(STORE.baselines.some(b=>b.name===n)){ alert("같은 이름의 기준 계획이 있습니다. 다른 이름을 써 주세요."); return; }
   STORE.baselines.push({ name:n, date:today(), from:STORE.active, P:JSON.parse(JSON.stringify(P)) }); STORE.baselineSel = n; persist();
   alert(`'${n}'을(를) 기준 계획으로 고정했습니다. 계획 점검 탭에서 실적과 비교합니다.`); };
-function checkCtx(){ return { P, SIM, STORE, DEFAULTS, normalize, simulate, wifeFund, requiredReturn, lab, relabel, persist, frame, el, css, niceTicks, hoverLayer, showTip, hideTip, legend, fE }; }
+function checkCtx(){ return { P, SIM, STORE, DEFAULTS, normalize, withFacts, simulate, wifeFund, requiredReturn, lab, relabel, persist, frame, el, css, niceTicks, hoverLayer, showTip, hideTip, legend, fE }; }
 document.getElementById("btnReset").onclick=()=>{ P=Object.assign({},DEFAULTS); pinned=null; document.getElementById("swPin").checked=false; syncInputs(); changed(); markPresets(); };
 
 buildPanels(); buildPresets(); fillScen(); changed(); setCursor(cursorYear); markPresets(); relabel(ROOT);

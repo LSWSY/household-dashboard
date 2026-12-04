@@ -129,7 +129,7 @@ const CONTROLS = [
   {id:"convRate",l:"전월세 전환율",u:"%",min:3,max:7,step:0.1,v:4.5},
   {id:"rentTax",l:"월세 소득세·건보료 부담 (실효)",u:"%",min:0,max:40,step:1,v:20},
  ]},
- {g:"⑪ 고정 사실 (개인 설정)", items:[
+ {g:"⑪ 고정 사실 (개인 설정 · 모든 시나리오 공통)", items:[
   {id:"birthYear",l:"부부 출생 연도 (동갑 기준)",u:"년",min:1960,max:2005,step:1,v:1995},
   {id:"hireMe",l:"본인 입사 시점 (연도 + (월−1)/12)",u:"년",min:2000,max:2030,step:1/12,v:2022},
   {id:"hireWife",l:"아내 입사 시점 (연도 + (월−1)/12)",u:"년",min:2000,max:2030,step:1/12,v:2022},

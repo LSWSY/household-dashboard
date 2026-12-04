@@ -19,7 +19,7 @@ async function render(pane, ctx){
   pane.innerHTML = '<section class="card"><div class="cap">가계부 실적을 불러오는 중…</div></section>';
   const act = await root.RetireLink.latest(ctx);
   const sel = STORE.baselines.find(b=>b.name===STORE.baselineSel) || STORE.baselines[STORE.baselines.length-1];
-  const bP = ctx.normalize(sel.P, ctx.DEFAULTS), plan = ctx.simulate(bP);
+  const bP = ctx.withFacts(ctx.normalize(sel.P, ctx.DEFAULTS)), plan = ctx.simulate(bP);
   const wifePath = ctx.wifeFund(bP).path;
   const cmp = A.compare(plan, SIM, act, wifePath);
   const rows = cmp.rows.filter(r=>!r.noPlan), cur = rows[rows.length-1];
