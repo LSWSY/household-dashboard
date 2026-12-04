@@ -7,6 +7,7 @@
 const WON = 10000;            // 원 → 만원
 const BIG_TX = 1e7;           // 큰 거래 후보: 잔액 변동 1,000만원 이상
 const STALE_DAYS = 62;        // 기준일에서 이만큼 떨어진 기록이면 '오래된 기록'
+const OPENING = '항목 신규 등록'; // 가계부가 계좌를 처음 만들 때 남기는 기록
 const ACCOUNT_ROLES = { fin:'금융자산', pension:'퇴직연금', mortgage:'주담대', credit:'신용대출', reloc:'이주비', otherLoan:'기타 대출', deposit:'월세 보증금', none:'제외' };
 const LOAN_ROLES = ['mortgage','credit','reloc','otherLoan'];
 const OWNERS = { husband:'남편', wife:'아내', joint:'공동', '':'미지정' };
@@ -51,7 +52,7 @@ function balanceAt(type, id, date, data){
   let last = null; for(const h of list) if(h.date<=date) last = h;
   if(last) return { v:Number(last.value)||0, asOf:last.date };
   const first = list[0];
-  if(first.note==='항목 신규 등록') return { v:0, asOf:first.date };   // 그때는 없던 계좌
+  if(first.note===OPENING) return { v:0, asOf:first.date };   // 그때는 없던 계좌
   return { v:(Number(first.value)||0)-(Number(first.delta)||0), asOf:null };
 }
 function sumRole(roles, date, data, m, owner){
@@ -121,8 +122,12 @@ function compute(data, mapping, opts){
     const sav = savingsOfYear(data, m, y);
     // 금융자산 순입금 = 저축(금융자산·미지정 통장으로 간 몫) + 연결한 큰 거래 중 금융자산 계좌 몫
     const linkedIn = big.filter(b=>b.y===y && b.role==='fin' && b.link && b.link!=='ignore').reduce((t,b)=>t+b.delta,0);
-    const unlinkedBig = big.filter(b=>b.y===y && b.role==='fin' && !b.link).length;
-    const netIn = sav.toFin + sav.unlinked + linkedIn;
+    const unlinkedBig = big.filter(b=>b.y===y && b.role==='fin' && !b.link && b.note!==OPENING).length;
+    // 그해 새로 등록한 금융자산 계좌의 첫 잔액은 원래 있던 돈을 옮겨 적은 것 → 순입금 (연결한 것은 위에서 이미 셈)
+    let opening = 0;
+    for(const id in m.accounts){ const a=m.accounts[id]; if(a.type!=='asset' || a.role!=='fin') continue;
+      (((data.history||{}).asset||{})[id]||[]).forEach((e,i)=>{ if(e.note===OPENING && +e.date.slice(0,4)===y && !(m.bigTx||{})[`asset:${id}:${i}`]) opening += (Number(e.delta)||0)/WON; }); }
+    const netIn = sav.toFin + sav.unlinked + linkedIn + opening;
     const denom = finS.v + netIn/2;
     const nominal = denom>0 ? (finE.v - finS.v - netIn)/denom : null;
     const infl = Math.pow(1+(opts.infl||0)/100, frac) - 1;
@@ -134,7 +139,7 @@ function compute(data, mapping, opts){
     const loans = {}; for(const r of LOAN_ROLES) loans[r] = sumRole([r], end, data, m);
     rows[y] = { y, partial: y===thisYear, frac, start, end,
       saving: sav, finStart: finS, finEnd: finE, finDelta: finE.v-finS.v,
-      ret: { nominal, real: nominal==null ? null : (1+nominal)/(1+infl)-1, netIn, linkedIn, unlinkedBig },
+      ret: { nominal, real: nominal==null ? null : (1+nominal)/(1+infl)-1, netIn, linkedIn, opening, unlinkedBig },
       pension: sumRole(['pension'], end, data, m), deposit: sumRole(['deposit'], end, data, m),
       loans, loanTotal: LOAN_ROLES.reduce((t,r)=>t+loans[r].v,0), principalHist,
       holdTax: categorySum(data, m, y, 'holdTax'), hi: categorySum(data, m, y, 'hi'), child: categorySum(data, m, y, 'child'),

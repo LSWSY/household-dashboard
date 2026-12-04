@@ -84,6 +84,15 @@ test('큰 거래 후보는 1,000만원 이상 변동, 연결하면 순입금에 
   assert.equal(linked.ret.unlinkedBig, 0);
 });
 
+test('새로 등록한 계좌의 첫 잔액은 순입금으로 보고 수익에서 뺀다', () => {
+  const y = A.compute(sample(), mapping, { today:'2026-12-31', infl:0 }).years[2025];
+  near(y.finStart.v, 0, '2025 연초');      // 두 계좌 모두 2025년에 등록
+  near(y.finEnd.v, 3000, '2025 연말');
+  near(y.ret.opening, 3000, '신규 등록 잔액');
+  near(y.ret.nominal, 0, '수익률');
+  assert.equal(y.ret.unlinkedBig, 0);
+});
+
 test('기준일에서 두 달 넘게 떨어진 기록이면 오래된 기록으로 표시', () => {
   const y = A.compute(sample(), mapping, { today:'2026-12-31', infl:0 }).years[2026];
   assert.equal(y.finStart.stale, true);   // a1 의 마지막 기록이 2025-03-01
