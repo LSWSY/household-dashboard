@@ -1167,6 +1167,11 @@ function mergeCarryPerson(next, prev){
     if(!next.baseline[cat]) next.baseline[cat] = (prev.baseline||{})[cat] || 0;
     if(!next.accounts[cat]) next.accounts[cat] = (prev.accounts||{})[cat] || '';
   });
+  // 다음 달을 먼저 열면서 자동으로 생긴 기본 항목 중 이전 달에 없고 손대지 않은 것은 지운다.
+  CATS_DEFAULT.forEach(cat=>{
+    if(cats.has(cat) || next.baseline[cat] || next.accounts[cat] || (next.actual||{})[cat]) return;
+    delete next.baseline[cat]; delete next.accounts[cat];
+  });
 }
 async function carryOverToNextMonth(year, month, data){
   const { year: ny, month: nm } = nextYearMonth(year, month);
