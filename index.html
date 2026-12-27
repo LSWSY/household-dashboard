@@ -1080,6 +1080,7 @@ function renderLedgerDetail(year, month, data){
 async function setCatVal(person, cat, valStr){
   const year = Number(document.getElementById('ledger-year').value);
   const month = Number(document.getElementById('ledger-month').value);
+  if(!await confirmPrevMonthOpen(year, month)){ loadLedgerMonth(); return; }
   const ledger = await getLedger(year);
   ledger[month][person].baseline[cat] = parseNum(valStr);
   await saveLedger(year);
@@ -1088,6 +1089,7 @@ async function setCatVal(person, cat, valStr){
 async function setAccountForCat(person, cat, accountId){
   const year = Number(document.getElementById('ledger-year').value);
   const month = Number(document.getElementById('ledger-month').value);
+  if(!await confirmPrevMonthOpen(year, month)){ loadLedgerMonth(); return; }
   const ledger = await getLedger(year);
   if(!ledger[month][person].accounts) ledger[month][person].accounts = {};
   ledger[month][person].accounts[cat] = accountId || '';
@@ -1097,6 +1099,7 @@ async function setAccountForCat(person, cat, accountId){
 async function addCat(person){
   const year = Number(document.getElementById('ledger-year').value);
   const month = Number(document.getElementById('ledger-month').value);
+  if(!await confirmPrevMonthOpen(year, month)){ loadLedgerMonth(); return; }
   const name = prompt('추가할 항목 이름 (예: 육아용품)');
   if(!name) return;
   const ledger = await getLedger(year);
@@ -1129,6 +1132,18 @@ async function renameCat(person, oldName, newName){
   renderLedgerDetail(year, month, ledger[month]);
 }
 
+const prevMonthWarned = new Set();
+// 이전 달에 내용이 있는데 정리 완료 전이면 입력 전에 한 번 묻는다(같은 달은 이 화면을 연 동안 한 번만).
+async function confirmPrevMonthOpen(year, month){
+  const py = month===1 ? year-1 : year, pm = month===1 ? 12 : month-1;
+  if(prevMonthWarned.has(year+'-'+month)) return true;
+  const prev = (await getLedger(py))[pm];
+  const hasData = !isMonthUntouched(prev) || ((await getExpenses(py))[pm]||[]).length>0;
+  if(!hasData || (prev && prev.finalized)) return true;
+  const ok = confirm(`${py}년 ${pm}월 가계부가 아직 정리 완료되지 않았습니다.\n그래도 ${month}월에 입력하시겠어요?\n\n(나중에 ${pm}월을 정리 완료하면 ${month}월에 입력한 내역은 그대로 두고 ${pm}월 항목만 합쳐집니다.)`);
+  if(ok) prevMonthWarned.add(year+'-'+month);
+  return ok;
+}
 function nextYearMonth(year, month){
   return month===12 ? { year: year+1, month: 1 } : { year, month: month+1 };
 }
@@ -1144,11 +1159,29 @@ function isMonthUntouched(monthData){
     return baselineAllZero && accountsAllUnset && actualAllZero;
   });
 }
+// 이미 입력이 있는 다음 달에는 덮어쓰지 않고, 없는 항목과 비어 있는(0원·통장 미지정) 기준·통장만 채운다.
+function mergeCarryPerson(next, prev){
+  if(!next.accounts) next.accounts = {};
+  const cats = new Set([...Object.keys(prev.baseline||{}), ...Object.keys(prev.accounts||{})]);
+  cats.forEach(cat=>{
+    if(!next.baseline[cat]) next.baseline[cat] = (prev.baseline||{})[cat] || 0;
+    if(!next.accounts[cat]) next.accounts[cat] = (prev.accounts||{})[cat] || '';
+  });
+}
 async function carryOverToNextMonth(year, month, data){
   const { year: ny, month: nm } = nextYearMonth(year, month);
   const nextLedger = await getLedger(ny);
-  // 다음 달을 그냥 열어만 본 경우(기본값만 있는 상태)는 이월 대상으로 보고 덮어쓴다. 실제로 값을 입력했거나 이미 정리 완료된 경우에만 건너뛴다.
-  if(!isMonthUntouched(nextLedger[nm])) return false;
+  const next = nextLedger[nm];
+  if(next && next.finalized) return false;
+  // 다음 달을 그냥 열어만 본 경우(기본값만 있는 상태)는 통째로 덮어쓴다. 이미 입력한 값이 있으면 합친다.
+  if(!isMonthUntouched(next)){
+    ['husband','wife'].forEach(p=>{
+      ensurePersonMonth(nextLedger, nm, p);
+      mergeCarryPerson(next[p], data[p]);
+    });
+    await saveLedger(ny);
+    return 'merged';
+  }
   const clonePerson = pd => ({
     baseline: {...(pd.baseline||{})},
     actual: {},
@@ -1160,7 +1193,7 @@ async function carryOverToNextMonth(year, month, data){
     wife: clonePerson(data.wife)
   };
   await saveLedger(ny);
-  return true;
+  return 'replaced';
 }
 async function finalizeMonth(year, month){
   const ledger = await getLedger(year);
@@ -1176,7 +1209,11 @@ async function finalizeMonth(year, month){
   await saveLedger(year);
   renderLedgerDetail(year, month, data);
   const { year: ny, month: nm } = nextYearMonth(year, month);
-  showToast(`정리가 완료되었습니다.${carried ? ` ${ny}년 ${nm}월에 항목·통장·기준(예산)이 이월되었습니다.` : ''}`);
+  if(carried==='merged'){
+    alert(`정리가 완료되었습니다.\n\n${ny}년 ${nm}월에 이미 입력된 내역이 있어 덮어쓰지 않았습니다.\n입력된 내역은 그대로 두고, ${month}월 항목 중 ${nm}월에 없는 항목과 비어 있는 기준(예산)·통장만 채웠습니다.\n${nm}월 가계부를 확인해 주세요.`);
+  } else {
+    showToast(`정리가 완료되었습니다.${carried ? ` ${ny}년 ${nm}월에 항목·통장·기준(예산)이 이월되었습니다.` : ''}`);
+  }
 }
 async function reopenMonth(year, month){
   if(!confirm('정리를 취소하고 다시 수정할까요? (과거 방식으로 통장에 반영된 내역이 있다면 함께 되돌립니다)')) return;
@@ -1504,6 +1541,7 @@ async function submitAddExpense(){
   if(!category){ alert('카테고리를 입력해 주세요.'); return; }
 
   const [y,m] = date.split('-').map(Number);
+  if(!await confirmPrevMonthOpen(y, m)) return;
   const store = await getExpenses(y);
   if(!store[m]) store[m] = [];
   store[m].push({ id: uid(), date, person, kind, category, amount, memo });
@@ -1671,6 +1709,7 @@ async function submitExpenseImport(){
   if(rows.some(r=>!r.category)){ alert('카테고리가 비어 있는 행이 있습니다.'); return; }
 
   const [y,m] = date.split('-').map(Number);
+  if(!await confirmPrevMonthOpen(y, m)) return;
   const store = await getExpenses(y);
   if(!store[m]) store[m] = [];
   rows.forEach(r=> store[m].push({ id: uid(), date, person, kind, category: r.category, amount: r.amount, memo }));
